@@ -35,11 +35,15 @@ public partial class ReportIssueWindow : Window
         IncludeLogs.IsChecked = draft.IncludeLogs;
         IncludeLogs.Checked += ChangeDiagnostics;
         IncludeLogs.Unchecked += ChangeDiagnostics;
+        SummaryBox.TextChanged += (_, _) => RefreshSeparateReportButton();
+        DescriptionBox.TextChanged += (_, _) => RefreshSeparateReportButton();
+        ReplyBox.TextChanged += (_, _) => RefreshSeparateReportButton();
         FallbackPanel.Visibility = draft.HasAttemptedSubmission ? Visibility.Visible : Visibility.Collapsed;
         RefreshDiagnostics();
         retryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         retryTimer.Tick += (_, _) => RefreshSendButton();
         RefreshSendButton();
+        RefreshSeparateReportButton();
         if (draft.RetryAt is { } retry && retry > DateTimeOffset.UtcNow)
             ShowStatus($"You can retry after {retry.ToLocalTime():G}.");
 
@@ -63,7 +67,8 @@ public partial class ReportIssueWindow : Window
                 var preview = await Task.Run(readDiagnostics);
                 if (!closed) draft.Diagnostics = preview;
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or JsonException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or
+                JsonException or InvalidDataException or NotSupportedException)
             {
                 if (closed) return;
                 IncludeLogs.IsChecked = false;
@@ -74,6 +79,7 @@ public partial class ReportIssueWindow : Window
         if (closed) return;
         RefreshDiagnostics();
         RefreshSendButton();
+        RefreshSeparateReportButton();
         if (DiagnosticsPanel.IsVisible) DiagnosticsPanel.BringIntoView();
     }
 
@@ -160,7 +166,7 @@ public partial class ReportIssueWindow : Window
             ReportStatus.InvalidChallenge => "The verification challenge expired or was rejected. Try sending again.",
             ReportStatus.InvalidReport => "The service could not accept this report. Review the fields and try again.",
             ReportStatus.ReportPending => "This report is still being processed. Keep the same details when you retry.",
-            ReportStatus.ReportIdConflict => "This ID belongs to an unresolved report with different details. Restore the original details to retry it, edit this report to send separately, or use GitHub Issues.",
+            ReportStatus.ReportIdConflict => "This ID belongs to an unresolved report with different details. Choose Start Separate Report to give this draft a new ID.",
             ReportStatus.BodyTooLarge => "The report is too large. Shorten it or turn off diagnostics before sending again.",
             ReportStatus.UnsupportedMediaType => "The service rejected the report format. You can copy the report and use GitHub Issues.",
             ReportStatus.RateLimited => "The reporting service is limiting requests. Try again later.",
@@ -168,7 +174,7 @@ public partial class ReportIssueWindow : Window
             ReportStatus.DeliveryFailed => "The service could not confirm delivery. Keep the same details when you retry.",
             ReportStatus.ServiceUnavailable => "The reporting service is temporarily unavailable. Try again later.",
             ReportStatus.NetworkError => "Could not reach the reporting service or confirm delivery. Check your connection and retry with the same details.",
-            ReportStatus.RetryWindowExpired => "The previous delivery outcome is unknown. Its retry window has expired. Copy the report or open GitHub Issues.",
+            ReportStatus.RetryWindowExpired => "The previous report may already have been delivered. Its retry window has expired. Choose Start Separate Report to give this draft a new ID.",
             _ => "The service returned an unexpected response. Retry with the same details or use GitHub Issues."
         };
         if (result.RetryAt is { } retry && retry > DateTimeOffset.UtcNow)
@@ -179,8 +185,25 @@ public partial class ReportIssueWindow : Window
     private void ShowFailure(string message)
     {
         FallbackPanel.Visibility = Visibility.Visible;
+        RefreshSeparateReportButton();
         ShowStatus(message);
         FallbackPanel.BringIntoView();
+    }
+
+    private void RefreshSeparateReportButton()
+    {
+        SaveFields();
+        SeparateReportButton.Visibility = draft.CanStartSeparateReport ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void StartSeparateReport(object sender, RoutedEventArgs e)
+    {
+        SaveFields();
+        if (!draft.StartSeparateReport()) return;
+        RefreshSeparateReportButton();
+        RefreshSendButton();
+        ShowStatus("A new report ID is ready. Choose Send report to submit this draft as a separate report.");
+        if (SendButton.IsEnabled) SendButton.Focus();
     }
 
     private void ShowStatus(string message)

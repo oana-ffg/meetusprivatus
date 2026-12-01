@@ -40,31 +40,43 @@ public sealed class IssueIntakeClient(HttpClient http, TimeProvider? clock = nul
         catch (ReportValidationException) { return new(ReportStatus.BodyTooLarge); }
 
         var retryDeadline = submission.FirstAttemptAt + RetryWindow;
-        var refreshedInvalidChallenge = false;
-        var refreshedExpiredChallenge = false;
+        var refreshedChallenge = false;
         try
         {
             while (clock.GetUtcNow() < retryDeadline)
             {
-                using var response = await http.GetAsync(new Uri(BaseUri, "/v1/challenge"), cancellationToken).ConfigureAwait(false);
-                if (response.StatusCode != HttpStatusCode.OK)
-                    return await ReadResultAsync(response, submission.ReportId, cancellationToken).ConfigureAwait(false);
-                var challenge = await response.Content.ReadFromJsonAsync<Challenge>(cancellationToken).ConfigureAwait(false);
-                if (challenge is not { Token: { } token, Difficulty: >= 0 and <= 24, ExpiresAt: { } expires } ||
-                    string.IsNullOrWhiteSpace(token) || expires.Offset != TimeSpan.Zero)
-                    return new(ReportStatus.UnexpectedResponse);
+                string token;
+                int difficulty;
+                TimeSpan budget;
+                long receivedAt;
+                using (var response = await http.GetAsync(new Uri(BaseUri, "/v1/challenge"), cancellationToken).ConfigureAwait(false))
+                {
+                    receivedAt = clock.GetTimestamp();
+                    if (response.StatusCode != HttpStatusCode.OK)
+                        return await ReadResultAsync(response, submission.ReportId, cancellationToken).ConfigureAwait(false);
+                    var challenge = await response.Content.ReadFromJsonAsync<Challenge>(cancellationToken).ConfigureAwait(false);
+                    if (challenge is not { Token: { } issuedToken, Difficulty: >= 0 and <= 24, ExpiresAt: { } expires } ||
+                        string.IsNullOrWhiteSpace(issuedToken) || expires.Offset != TimeSpan.Zero)
+                        return new(ReportStatus.UnexpectedResponse);
+                    token = issuedToken;
+                    difficulty = challenge.Difficulty.Value;
+                    // The v1 challenge lives for five minutes. Leave five seconds for posting.
+                    budget = response.Headers.Date is { } date
+                        ? TimeSpan.FromSeconds(Math.Clamp((expires - date).TotalSeconds, 0, 300) - 5)
+                        : TimeSpan.FromMinutes(4.5);
+                }
 
-                var nonce = await SolveLiveChallengeAsync(token, challenge.Difficulty.Value, expires, cancellationToken).ConfigureAwait(false);
+                var nonce = await SolveLiveChallengeAsync(token, difficulty, budget - clock.GetElapsedTime(receivedAt),
+                    cancellationToken).ConfigureAwait(false);
                 byte[]? body;
                 try { body = nonce is null ? null : ReportPayload.Serialize(submission, token, nonce); }
                 catch (ReportValidationException) { return new(ReportStatus.BodyTooLarge); }
 
-                var now = clock.GetUtcNow();
-                if (now >= retryDeadline) break;
-                if (body is null || now >= expires)
+                if (clock.GetUtcNow() >= retryDeadline) break;
+                if (body is null || clock.GetElapsedTime(receivedAt) >= budget)
                 {
-                    if (refreshedExpiredChallenge) return new(ReportStatus.InvalidChallenge);
-                    refreshedExpiredChallenge = true;
+                    if (refreshedChallenge) return new(ReportStatus.InvalidChallenge);
+                    refreshedChallenge = true;
                     continue;
                 }
 
@@ -72,9 +84,9 @@ public sealed class IssueIntakeClient(HttpClient http, TimeProvider? clock = nul
                 content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
                 using var posted = await http.PostAsync(new Uri(BaseUri, "/v1/reports"), content, cancellationToken).ConfigureAwait(false);
                 var result = await ReadResultAsync(posted, submission.ReportId, cancellationToken).ConfigureAwait(false);
-                if (result.Status != ReportStatus.InvalidChallenge || refreshedInvalidChallenge || result.RetryAt is not null)
+                if (result.Status != ReportStatus.InvalidChallenge || refreshedChallenge || result.RetryAt is not null)
                     return result;
-                refreshedInvalidChallenge = true;
+                refreshedChallenge = true;
             }
             return new(ReportStatus.RetryWindowExpired);
         }
@@ -92,13 +104,12 @@ public sealed class IssueIntakeClient(HttpClient http, TimeProvider? clock = nul
         }
     }
 
-    private async Task<string?> SolveLiveChallengeAsync(string token, int difficulty, DateTimeOffset expires,
+    private async Task<string?> SolveLiveChallengeAsync(string token, int difficulty, TimeSpan remaining,
         CancellationToken cancellationToken)
     {
-        var remaining = expires - clock.GetUtcNow();
+        cancellationToken.ThrowIfCancellationRequested();
         if (remaining <= TimeSpan.Zero) return null;
-        // A v1 challenge lives for five minutes. Bound local work even if the server clock is wrong.
-        using var expiry = new CancellationTokenSource(remaining < TimeSpan.FromMinutes(5) ? remaining : TimeSpan.FromMinutes(5), clock);
+        using var expiry = new CancellationTokenSource(remaining, clock);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
         try { return await ProofOfWork.SolveAsync(token, difficulty, stop.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (expiry.IsCancellationRequested && !cancellationToken.IsCancellationRequested)

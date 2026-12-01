@@ -8,11 +8,16 @@ namespace Meetu.App;
 
 internal static class IssueReportEnvironment
 {
-    internal static string AppVersion { get; } =
-        typeof(EntryPoint).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion
-            .Split('+', 2)[0].TrimStart('v', 'V');
+    internal static string AppVersion { get; } = ReadAppVersion(typeof(EntryPoint).Assembly);
 
     internal static string Os { get; } = $"Windows {Environment.OSVersion.Version} ({RuntimeInformation.OSArchitecture})";
+
+    private static string ReadAppVersion(Assembly assembly)
+    {
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+', 2)[0]
+            ?? assembly.GetName().Version?.ToString() ?? "";
+        return version.Length > 0 && version[0] is 'v' or 'V' ? version[1..] : version;
+    }
 
     internal static string ReadDiagnostics(StatePaths paths)
     {

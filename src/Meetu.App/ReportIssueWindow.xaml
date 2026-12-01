@@ -24,6 +24,8 @@
                     <TextBox x:Name="ReplyBox" AutomationProperties.LabeledBy="{Binding ElementName=ReplyLabel}" />
 
                     <CheckBox x:Name="IncludeLogs" Content="Include diagnostic logs" Margin="0,16,0,0" />
+                    <TextBlock Text="App version and OS version are sent with every report." Style="{StaticResource Caption}"
+                               Margin="0,4,0,0" TextWrapping="Wrap" />
                     <StackPanel x:Name="DiagnosticsPanel" Visibility="Collapsed" Margin="0,8,0,0">
                         <Label x:Name="PreviewLabel" Content="_Diagnostic preview" Target="{Binding ElementName=DiagnosticsPreview}" Padding="0,0,0,4" />
                         <TextBox x:Name="DiagnosticsPreview" AutomationProperties.LabeledBy="{Binding ElementName=PreviewLabel}"
@@ -35,11 +37,17 @@
                 <TextBlock x:Name="StatusText" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
                            Margin="0,12,0,0" Visibility="Collapsed" />
 
-                <WrapPanel x:Name="FallbackPanel" Margin="0,8,0,0" Visibility="Collapsed">
-                    <Button Content="Copy Report" Click="CopyReport" Margin="0,0,8,4" />
-                    <Button Content="Open GitHub Issues" Click="OpenGitHubIssues" Margin="0,0,8,4" />
-                    <Button x:Name="CopyDiagnosticsButton" Content="Copy Diagnostics" Click="CopyDiagnostics" Margin="0,0,8,4" Visibility="Collapsed" />
-                </WrapPanel>
+                <StackPanel x:Name="FallbackPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                        <Button Content="Copy Report" Click="CopyReport" Margin="0,0,8,4" />
+                        <Button Content="Open Public GitHub Issues" Click="OpenGitHubIssues" Margin="0,0,8,4" />
+                        <Button x:Name="CopyDiagnosticsButton" Content="Copy Diagnostics" Click="CopyDiagnostics" Margin="0,0,8,4" Visibility="Collapsed" />
+                        <Button x:Name="SeparateReportButton" Content="Start Separate Report" Click="StartSeparateReport"
+                                Margin="0,0,8,4" Visibility="Collapsed" />
+                    </WrapPanel>
+                    <TextBlock Text="GitHub issues are public — don't post meeting details or email addresses."
+                               Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
 

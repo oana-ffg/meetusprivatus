@@ -7,7 +7,10 @@ public sealed class ReportDraft(string appVersion, string os, TimeProvider? cloc
     {
         public Guid Id { get; } = id;
         public DateTimeOffset? FirstAttemptAt { get; set; }
-        public bool HasConflict { get; set; }
+        public ReportStatus? BlockedStatus { get; set; }
+
+        public ReportStatus? GetBlockedStatus(DateTimeOffset now) =>
+            now >= FirstAttemptAt + IssueIntakeClient.RetryWindow ? ReportStatus.RetryWindowExpired : BlockedStatus;
     }
 
     private readonly Dictionary<ReportDetails, Attempt> attempts = [];
@@ -21,6 +24,7 @@ public sealed class ReportDraft(string appVersion, string os, TimeProvider? cloc
     public string? Diagnostics { get; set; }
     public bool HasAttemptedSubmission { get; private set; }
     public DateTimeOffset? RetryAt { get; private set; }
+    public bool CanStartSeparateReport => FindBlockedDetails() is not null;
 
     public ReportResult? Prepare(out ReportSubmission submission)
     {
@@ -29,9 +33,7 @@ public sealed class ReportDraft(string appVersion, string os, TimeProvider? cloc
         var attempt = GetAttempt(details);
         var now = clock.GetUtcNow();
         submission = new ReportSubmission(attempt.Id, details, attempt.FirstAttemptAt ?? now);
-        if (now >= submission.FirstAttemptAt + IssueIntakeClient.RetryWindow)
-            return new(ReportStatus.RetryWindowExpired);
-        if (attempt.HasConflict) return new(ReportStatus.ReportIdConflict);
+        if (attempt.GetBlockedStatus(now) is { } blocked) return new(blocked);
         if (RetryAt > now) return new(ReportStatus.RateLimited, RetryAt);
         attempt.FirstAttemptAt ??= now;
         return null;
@@ -40,7 +42,16 @@ public sealed class ReportDraft(string appVersion, string os, TimeProvider? cloc
     public void RecordResult(ReportSubmission submission, ReportResult result)
     {
         if (result.RetryAt is { } retry && (RetryAt is null || retry > RetryAt.Value)) RetryAt = retry;
-        if (result.Status == ReportStatus.ReportIdConflict) GetAttempt(submission.Details).HasConflict = true;
+        if (result.Status is ReportStatus.ReportIdConflict or ReportStatus.RetryWindowExpired &&
+            attempts.TryGetValue(submission.Details, out var attempt) && attempt.Id == submission.ReportId)
+            attempt.BlockedStatus = result.Status;
+    }
+
+    public bool StartSeparateReport()
+    {
+        if (FindBlockedDetails() is not { } details) return false;
+        attempts[details] = new Attempt(Guid.NewGuid());
+        return true;
     }
 
     public string CopyReportText()
@@ -58,6 +69,21 @@ public sealed class ReportDraft(string appVersion, string os, TimeProvider? cloc
 
     private ReportDetails CurrentDetails() =>
         ReportPayload.Validate(new(appVersion, os, Summary, Message, ReplyTo, IncludeLogs, Diagnostics));
+
+    private ReportDetails? FindBlockedDetails()
+    {
+        if (!HasAttemptedSubmission) return null;
+        try
+        {
+            var details = CurrentDetails();
+            return attempts.TryGetValue(details, out var attempt) && attempt.GetBlockedStatus(clock.GetUtcNow()) is not null
+                ? details : null;
+        }
+        catch (ReportValidationException)
+        {
+            return null; // Only a valid draft with an existing blocked attempt can be restarted.
+        }
+    }
 
     private Attempt GetAttempt(ReportDetails details)
     {

@@ -10,8 +10,18 @@ namespace Meetu.IssueReporting.Tests;
 internal sealed class TestClock : TimeProvider
 {
     internal DateTimeOffset Now { get; set; } = new(2026, 12, 1, 21, 0, 0, TimeSpan.Zero);
+    internal TimeSpan Elapsed { get; set; }
+    internal Action<TimeSpan>? OnTimerCreated { get; set; }
 
     public override DateTimeOffset GetUtcNow() => Now;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() => Elapsed.Ticks;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        OnTimerCreated?.Invoke(dueTime);
+        return base.CreateTimer(callback, state, dueTime, period);
+    }
 }
 
 public sealed class IssueIntakeClientTests
@@ -36,8 +46,13 @@ public sealed class IssueIntakeClientTests
 
     private static HttpResponseMessage Json(int status, object payload) => new((HttpStatusCode)status) { Content = JsonContent.Create(payload) };
 
-    private static HttpResponseMessage Challenge(TestClock clock, string token = "issued", int difficulty = 0, DateTimeOffset? expiresAt = null) =>
-        Json(200, new { token, difficulty, expiresAt = expiresAt ?? clock.Now.AddMinutes(5) });
+    private static HttpResponseMessage Challenge(TestClock clock, string token = "issued", int difficulty = 0,
+        DateTimeOffset? expiresAt = null, bool includeDate = true)
+    {
+        var response = Json(200, new { token, difficulty, expiresAt = expiresAt ?? clock.Now.AddMinutes(5) });
+        if (includeDate) response.Headers.Date = clock.Now;
+        return response;
+    }
 
     private static HttpResponseMessage Accepted(int status, bool duplicate = false, Guid? reportId = null) =>
         Json(status, new { ok = true, reportId = reportId ?? ReportPayloadTests.ReportId, duplicate });
@@ -81,6 +96,61 @@ public sealed class IssueIntakeClientTests
         using var http = new HttpClient(handler);
         var result = await new IssueIntakeClient(http, clock).SubmitAsync(Submission(clock), CancellationToken.None);
         Assert.Equal(ReportStatus.UnexpectedResponse, result.Status);
+    }
+
+    [Theory]
+    [InlineData(360, true)]
+    [InlineData(295, true)]
+    [InlineData(360, false)]
+    [InlineData(295, false)]
+    public async Task SubmitsWithProofOfWorkWhenTheLocalClockRunsFast(int skewSeconds, bool includeDate)
+    {
+        var serverClock = new TestClock();
+        var clientClock = new TestClock { Now = serverClock.Now.AddSeconds(skewSeconds) };
+        clientClock.OnTimerCreated = _ =>
+        {
+            // Cross the server's absolute expiration on the local wall clock without exhausting the solve budget.
+            clientClock.Elapsed += TimeSpan.FromSeconds(6);
+            clientClock.Now += TimeSpan.FromSeconds(6);
+        };
+        var handler = new ScriptedHandler(
+            () => Challenge(serverClock, "meetu-test", difficulty: 12, includeDate: includeDate), () => Accepted(201));
+        using var http = new HttpClient(handler);
+
+        var result = await new IssueIntakeClient(http, clientClock).SubmitAsync(Submission(clientClock), CancellationToken.None);
+
+        Assert.Equal(ReportStatus.Submitted, result.Status);
+        Assert.Equal(new[] { HttpMethod.Get, HttpMethod.Post }, handler.Requests.Select(request => request.Method));
+        using var posted = JsonDocument.Parse(handler.Requests[1].Body!);
+        Assert.Equal("3991", posted.RootElement.GetProperty("challengeNonce").GetString());
+    }
+
+    [Theory]
+    [InlineData(30, true, 25)]
+    [InlineData(600, true, 295)]
+    [InlineData(30, false, 270)]
+    public async Task ALocallyExpiredSolveUsesTheOneRefreshAndDoesNotPostItsNonce(int lifetimeSeconds, bool includeDate, int budgetSeconds)
+    {
+        var clock = new TestClock();
+        var handler = new ScriptedHandler(
+            () => Challenge(clock, "meetu-test", difficulty: 12, expiresAt: clock.Now.AddSeconds(lifetimeSeconds), includeDate: includeDate),
+            () => Challenge(clock, "fresh"),
+            () => Json(400, new { error = "invalid_challenge" }));
+        var budgets = new List<TimeSpan>();
+        clock.OnTimerCreated = budget =>
+        {
+            budgets.Add(budget);
+            if (budgets.Count == 1) clock.Elapsed += budget;
+        };
+        using var http = new HttpClient(handler);
+
+        var result = await new IssueIntakeClient(http, clock).SubmitAsync(Submission(clock), CancellationToken.None);
+
+        Assert.Equal(ReportStatus.InvalidChallenge, result.Status);
+        Assert.Equal(new[] { TimeSpan.FromSeconds(budgetSeconds), TimeSpan.FromSeconds(295) }, budgets);
+        Assert.Equal(new[] { HttpMethod.Get, HttpMethod.Get, HttpMethod.Post }, handler.Requests.Select(request => request.Method));
+        using var posted = JsonDocument.Parse(handler.Requests[2].Body!);
+        Assert.Equal("fresh", posted.RootElement.GetProperty("challengeToken").GetString());
     }
 
     [Theory]

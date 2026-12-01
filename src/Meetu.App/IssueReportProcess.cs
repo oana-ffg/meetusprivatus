@@ -8,9 +8,8 @@ namespace Meetu.App;
 
 internal static class IssueReportProcess
 {
-    internal static async Task<ReportResult> SendAsync(ReportSubmission submission, CancellationToken cancellationToken)
+    internal static ProcessStartInfo CreateStartInfo()
     {
-        var request = JsonSerializer.Serialize(submission);
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "meetus.exe"))
         {
             UseShellExecute = false,
@@ -21,10 +20,21 @@ internal static class IssueReportProcess
             StandardOutputEncoding = Encoding.UTF8
         };
         start.ArgumentList.Add("report-issue");
+        return start;
+    }
+
+    internal static async Task<ReportResult> SendAsync(ReportSubmission submission, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
-        using var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the issue report helper.");
+        using var child = Process.Start(CreateStartInfo()) ?? throw new InvalidOperationException("Could not start the issue report helper.");
+        return await ExchangeAsync(child, submission, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<ReportResult> ExchangeAsync(Process child, ReportSubmission submission, CancellationToken cancellationToken)
+    {
         try
         {
+            var request = JsonSerializer.Serialize(submission);
             await child.StandardInput.WriteLineAsync(request.AsMemory(), cancellationToken).ConfigureAwait(false);
             await child.StandardInput.FlushAsync(cancellationToken).ConfigureAwait(false);
             var response = await child.StandardOutput.ReadLineAsync(cancellationToken).ConfigureAwait(false);

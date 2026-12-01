@@ -125,7 +125,7 @@ public sealed class AppWindowTests
                 var logs = Assert.IsType<CheckBox>(dialog.FindName("IncludeLogs"));
                 var preview = Assert.IsType<TextBox>(dialog.FindName("DiagnosticsPreview"));
                 var description = Assert.IsType<TextBox>(dialog.FindName("DescriptionBox"));
-                var fallback = Assert.IsType<WrapPanel>(dialog.FindName("FallbackPanel"));
+                var fallback = Assert.IsType<StackPanel>(dialog.FindName("FallbackPanel"));
                 var copyDiagnostics = Assert.IsType<Button>(dialog.FindName("CopyDiagnosticsButton"));
                 var send = Assert.IsType<Button>(dialog.FindName("SendButton"));
 
@@ -159,6 +159,89 @@ public sealed class AppWindowTests
             viewModel.Shutdown();
             main.CloseWithoutPrompt();
         }
+    });
+
+    [Theory]
+    [InlineData(ReportStatus.ReportIdConflict)]
+    [InlineData(ReportStatus.RetryWindowExpired)]
+    public Task StartsASeparateReportWithoutEditingOrSendingAutomatically(ReportStatus blocked) => WpfHost.RunAsync(() =>
+    {
+        var draft = new ReportDraft("0.2.0", "Windows 11 x64") { Message = "Recording stopped early." };
+        var submissions = new List<ReportSubmission>();
+        var dialog = new ReportIssueWindow(draft, () => throw new InvalidOperationException("Diagnostics are off."),
+            hideFromCapture: false, send: (submission, _) =>
+            {
+                submissions.Add(submission);
+                return Task.FromResult(new ReportResult(submissions.Count == 1 ? blocked : ReportStatus.Submitted));
+            })
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false
+        };
+        dialog.Show();
+        try
+        {
+            var startSeparate = Assert.IsType<Button>(dialog.FindName("SeparateReportButton"));
+            var send = Assert.IsType<Button>(dialog.FindName("SendButton"));
+            Assert.False(startSeparate.IsVisible);
+
+            send.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(startSeparate.IsVisible);
+            startSeparate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(startSeparate.IsVisible);
+            var first = Assert.Single(submissions);
+
+            send.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(dialog.WasSubmitted);
+            Assert.Equal(2, submissions.Count);
+            Assert.NotEqual(first.ReportId, submissions[1].ReportId);
+            Assert.Equal(first.Details, submissions[1].Details);
+        }
+        finally { dialog.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{")]
+    [InlineData(null)]
+    public Task CanSendWithoutDiagnosticsWhenThePreviewFails(string? config) => WpfHost.RunAsync(async () =>
+    {
+        using var root = new TestDirectory();
+        var paths = new StatePaths(Path.Combine(root.Path, "state"));
+        if (config is not null) File.WriteAllText(paths.ConfigFile, config);
+        var draft = new ReportDraft("0.2.0", "Windows 11 x64") { Message = "Recording stopped early." };
+        var submissions = new List<ReportSubmission>();
+        var dialog = new ReportIssueWindow(draft, () => config is null
+                ? throw new NotSupportedException("Unsupported diagnostics source.")
+                : IssueReportEnvironment.ReadDiagnostics(paths),
+            hideFromCapture: false, send: (submission, _) =>
+            {
+                submissions.Add(submission);
+                return Task.FromResult(new ReportResult(ReportStatus.Submitted));
+            })
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false
+        };
+        dialog.Show();
+        try
+        {
+            var logs = Assert.IsType<CheckBox>(dialog.FindName("IncludeLogs"));
+            var preview = Assert.IsType<TextBox>(dialog.FindName("DiagnosticsPreview"));
+            var status = Assert.IsType<TextBlock>(dialog.FindName("StatusText"));
+            var send = Assert.IsType<Button>(dialog.FindName("SendButton"));
+            logs.IsChecked = true;
+            await WaitUntil(() => status.IsVisible && send.IsEnabled);
+            Assert.Contains("A safe diagnostics preview could not be prepared.", status.Text);
+            Assert.False(logs.IsChecked);
+            Assert.False(preview.IsVisible);
+
+            send.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var submission = Assert.Single(submissions);
+            Assert.False(submission.Details.IncludeLogs);
+            Assert.Null(submission.Details.Logs);
+            Assert.True(dialog.WasSubmitted);
+        }
+        finally { dialog.Close(); }
     });
 
     private static MeetingSummary ReadySummary() => new(SummaryState.Complete, DateTimeOffset.UtcNow, "Qwen3.5-4B-Q4_K_M", 80,
