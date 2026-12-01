@@ -234,12 +234,16 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "meetu.issuereporting": {
+        "type": "Project"
+      },
       "meetus": {
         "type": "Project",
         "dependencies": {
           "LLamaSharp": "[0.30.0, )",
           "LLamaSharp.Backend.Cpu": "[0.30.0, )",
           "LLamaSharp.Backend.Vulkan.Windows": "[0.30.0, )",
+          "Meetu.IssueReporting": "[0.2.0-preview.2, )",
           "Microsoft.ML.OnnxRuntime": "[1.28.0, )",
           "NAudio.Wasapi": "[3.1.0, )",
           "Velopack": "[1.2.161, )",
@@ -251,7 +255,8 @@
       "MeetusPrivatus": {
         "type": "Project",
         "dependencies": {
-          "meetus": "[0.2.0-preview.1, )"
+          "Meetu.IssueReporting": "[0.2.0-preview.2, )",
+          "meetus": "[0.2.0-preview.2, )"
         }
       }
     }

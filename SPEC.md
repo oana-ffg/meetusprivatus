@@ -36,6 +36,7 @@ The desktop app is the only interface. `meetus.exe` is an internal helper with n
 | check-update | Check for, download, and verify an update when the user presses the button | GitHub Releases |
 | download-model | Fetch and verify the summary model when the user presses the button | The model's pinned URL |
 | download-speech-model | Fetch and verify a transcription model when the user presses its button in Settings | The model's pinned URLs |
+| report-issue | Send the reviewed form after the user presses Send report | FireFun Issue Intake |
 
 State defaults to %LOCALAPPDATA%\MeetusPrivatus; --state-dir isolates it for development and tests. An update replaces the `current` folder the program runs from, so text and the summary model live one level up beside the launcher: an unset output directory resolves to transcripts there and remains null in saved settings, and the default summary model is under models there. Outside an installed layout both resolve beside the executable. The first launch asks for a transcription model; saving the choice persists the other defaults. The previous standard state-root/transcripts destination is reset to this default for future sessions without moving old text; explicit custom destinations remain unchanged. The saved transcription model ID resolves to its included or downloaded assets; an unset VAD path resolves inside the package. A saved path to a default model file that no longer exists (as earlier previews persisted) is reset to that folder, including when its old local drive is unavailable; other model choices are never substituted. Network and linked legacy paths are still rejected without accessing their files. Reject UNC/mapped network paths and reparse-point ancestors before filesystem access; local paths without links/junctions/cloud placeholders are required. The default mic is the Windows communications input; default playback is the Windows default output (Console role). Settings select the actual input/output endpoints. Resolve and validate active endpoints once at session start; keep them for the session. New private state/audio/session directories have current-user-only inheritable permissions. Existing user-selected parents are not re-permissioned.
 
@@ -138,6 +139,12 @@ Default assets: ggml-base.en-q5_1.bin (59,721,011 bytes) and ggml-silero-v5.1.2.
 
 scripts/build.ps1 -Publish builds/tests and publishes both executables into one self-contained x64 directory with licenses/notices. scripts/package.ps1 publishes into a new owned directory, copies and verifies local speech models, and runs Velopack's packager, producing a portable ZIP, full package, and release metadata. scripts/release.ps1 requires clean committed source matching origin/main and uploads them to a draft GitHub release before publishing it. Application source is MIT; third-party/model terms remain in licenses/ and THIRD-PARTY-NOTICES.md.
 
+
+## Issue reporting
+
+The sidebar opens a native modal. Diagnostics start off. Opting in builds a preview from packaged Whisper model names, app version, OS and architecture, and allowlisted timing and error counts from the latest status and session metadata. The preview is frozen for the draft so the user sees the exact text the helper receives. The dialog reads only local configuration and status metadata for this preview.
+
+The report helper gets its input over redirected standard input. It has no meeting, settings, or status file access in this mode. It uses FireFun Issue Intake v1 over HTTPS with a fresh challenge for each attempt, cancellable SHA-256 proof of work, and JSON body size limits. The draft and report IDs stay in memory while the app runs. Unchanged details reuse the same UUID for retries within 23 hours, and retry delays gate further challenge requests. A failed submission offers a copy of the report without the reply email or logs and a link to GitHub Issues. Reviewed diagnostics have a separate copy button.
 
 ## Explicit updates
 

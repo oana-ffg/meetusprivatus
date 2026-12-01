@@ -195,13 +195,19 @@
                                Visibility="{Binding HasMeetings, Converter={StaticResource VisibleWhenFalse}}" />
                 </Grid>
 
-                <StackPanel Grid.Row="4" Margin="6,8,6,0" Visibility="{Binding ShowUpdates, Converter={StaticResource VisibleWhenTrue}}">
-                    <TextBlock Text="{Binding VersionText}" Style="{StaticResource Caption}" />
-                    <TextBlock Text="{Binding UpdateText}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"
-                               Visibility="{Binding UpdateText, Converter={StaticResource VisibleWhenPresent}}" />
-                    <Button Style="{StaticResource LinkButton}" Command="{Binding UpdateCommand}" HorizontalAlignment="Left" Margin="0,2,0,0"
-                            AutomationProperties.Name="{Binding UpdateButtonLabel}">
-                        <TextBlock Text="{Binding UpdateButtonLabel}" TextDecorations="Underline" />
+                <StackPanel Grid.Row="4" Margin="6,8,6,0">
+                    <StackPanel Visibility="{Binding ShowUpdates, Converter={StaticResource VisibleWhenTrue}}">
+                        <TextBlock Text="{Binding VersionText}" Style="{StaticResource Caption}" />
+                        <TextBlock Text="{Binding UpdateText}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                   Visibility="{Binding UpdateText, Converter={StaticResource VisibleWhenPresent}}" />
+                        <Button Style="{StaticResource LinkButton}" Command="{Binding UpdateCommand}" HorizontalAlignment="Left" Margin="0,2,0,0"
+                                AutomationProperties.Name="{Binding UpdateButtonLabel}">
+                            <TextBlock Text="{Binding UpdateButtonLabel}" TextDecorations="Underline" />
+                        </Button>
+                    </StackPanel>
+                    <Button x:Name="ReportIssueButton" Style="{StaticResource LinkButton}" Click="OpenReportIssue" HorizontalAlignment="Left" Margin="0,2,0,0"
+                            AutomationProperties.Name="Report Issue">
+                        <TextBlock Text="Report Issue" TextDecorations="Underline" />
                     </Button>
                 </StackPanel>
             </Grid>

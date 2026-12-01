@@ -1,0 +1,52 @@
+<Window x:Class="Meetu.App.ReportIssueWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Report Issue" Width="610" Height="650" MinWidth="420" MinHeight="360"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner" PreviewKeyDown="HandleEscape">
+    <Grid Margin="24" KeyboardNavigation.TabNavigation="Cycle">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,10,0">
+                <StackPanel x:Name="FormFields">
+                    <Label x:Name="SummaryLabel" Content="_Summary (optional)" Target="{Binding ElementName=SummaryBox}" Padding="0,0,0,4" />
+                    <TextBox x:Name="SummaryBox" AutomationProperties.LabeledBy="{Binding ElementName=SummaryLabel}" />
+
+                    <Label x:Name="DescriptionLabel" Content="_Description (required)" Target="{Binding ElementName=DescriptionBox}" Padding="0,0,0,4" Margin="0,12,0,0" />
+                    <TextBox x:Name="DescriptionBox" AutomationProperties.LabeledBy="{Binding ElementName=DescriptionLabel}"
+                             AutomationProperties.IsRequiredForForm="True" AutomationProperties.HelpText="Leave out any private meeting details."
+                             AcceptsReturn="True" TextWrapping="Wrap" Height="114" VerticalScrollBarVisibility="Auto" />
+                    <TextBlock Text="Leave out any private meeting details." Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" />
+
+                    <Label x:Name="ReplyLabel" Content="Optional _reply email" Target="{Binding ElementName=ReplyBox}" Padding="0,0,0,4" Margin="0,12,0,0" />
+                    <TextBox x:Name="ReplyBox" AutomationProperties.LabeledBy="{Binding ElementName=ReplyLabel}" />
+
+                    <CheckBox x:Name="IncludeLogs" Content="Include diagnostic logs" Margin="0,16,0,0" />
+                    <StackPanel x:Name="DiagnosticsPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                        <Label x:Name="PreviewLabel" Content="_Diagnostic preview" Target="{Binding ElementName=DiagnosticsPreview}" Padding="0,0,0,4" />
+                        <TextBox x:Name="DiagnosticsPreview" AutomationProperties.LabeledBy="{Binding ElementName=PreviewLabel}"
+                                 IsReadOnly="True" IsUndoEnabled="False" TextWrapping="Wrap" Height="112"
+                                 VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" />
+                    </StackPanel>
+                </StackPanel>
+
+                <TextBlock x:Name="StatusText" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
+                           Margin="0,12,0,0" Visibility="Collapsed" />
+
+                <WrapPanel x:Name="FallbackPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                    <Button Content="Copy Report" Click="CopyReport" Margin="0,0,8,4" />
+                    <Button Content="Open GitHub Issues" Click="OpenGitHubIssues" Margin="0,0,8,4" />
+                    <Button x:Name="CopyDiagnosticsButton" Content="Copy Diagnostics" Click="CopyDiagnostics" Margin="0,0,8,4" Visibility="Collapsed" />
+                </WrapPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="1" Margin="0,16,0,0" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="CloseButton" Content="_Close" Click="CloseOrCancel" MinWidth="100" />
+            <Button x:Name="SendButton" Content="_Send report" Click="SendReport" IsDefault="True"
+                    Style="{StaticResource AccentButtonStyle}" Margin="8,0,0,0" MinWidth="100" />
+        </StackPanel>
+    </Grid>
+</Window>

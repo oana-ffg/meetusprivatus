@@ -20,7 +20,7 @@ try {
     dotnet build Meetu.slnx -c Release --no-restore
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
     if (-not $SkipTests) {
-        dotnet test tests/Meetu.Tests/Meetu.Tests.csproj -c Release --no-build --no-restore
+        dotnet test Meetu.slnx -c Release --no-build --no-restore
         if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
     }
     if ($Publish) {

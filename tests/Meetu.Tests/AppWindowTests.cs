@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using Meetu;
 using Meetu.App;
 using Meetu.App.ViewModels;
+using Meetu.IssueReporting;
 using Xunit;
 
 namespace Meetu.Tests;
@@ -91,6 +92,74 @@ public sealed class AppWindowTests
 
         public void Dispose() => root.Dispose();
     }
+
+    [Fact]
+    public Task ReportIssueStartsWithDiagnosticsOffAndRetriesWithTheExactReviewedPreview() => WpfHost.RunAsync(async () =>
+    {
+        using var fixture = new Fixture();
+        var viewModel = new MainViewModel(fixture.Paths, modelsDirectory: fixture.Models);
+        var main = Open(viewModel);
+        try
+        {
+            var action = Assert.IsType<Button>(main.FindName("ReportIssueButton"));
+            Assert.True(action.IsVisible && action.IsEnabled);
+            Assert.Equal("Report Issue", System.Windows.Automation.AutomationProperties.GetName(action));
+
+            var draft = new ReportDraft("0.2.0", "Windows 11 x64") { Message = "Recording stopped early." };
+            const string reviewed = "OS: Windows 11 x64\r\nLatest session failure count: 1";
+            var reads = 0;
+            var submissions = new List<ReportSubmission>();
+            var dialog = new ReportIssueWindow(draft, () => { Interlocked.Increment(ref reads); return reviewed; },
+                hideFromCapture: false, send: (submission, _) =>
+                {
+                    submissions.Add(submission);
+                    return Task.FromResult(new ReportResult(submissions.Count == 3 ? ReportStatus.Submitted : ReportStatus.NetworkError));
+                })
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000,
+                ShowActivated = false, Owner = main
+            };
+            dialog.Show();
+            try
+            {
+                var logs = Assert.IsType<CheckBox>(dialog.FindName("IncludeLogs"));
+                var preview = Assert.IsType<TextBox>(dialog.FindName("DiagnosticsPreview"));
+                var description = Assert.IsType<TextBox>(dialog.FindName("DescriptionBox"));
+                var fallback = Assert.IsType<WrapPanel>(dialog.FindName("FallbackPanel"));
+                var copyDiagnostics = Assert.IsType<Button>(dialog.FindName("CopyDiagnosticsButton"));
+                var send = Assert.IsType<Button>(dialog.FindName("SendButton"));
+
+                Assert.False(logs.IsChecked);
+                Assert.False(preview.IsVisible);
+                Assert.Equal(0, reads);
+                send.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.False(Assert.Single(submissions).Details.IncludeLogs);
+                Assert.True(fallback.IsVisible);
+                Assert.False(copyDiagnostics.IsVisible);
+                Assert.Equal(draft.Message, description.Text);
+
+                logs.IsChecked = true;
+                await WaitUntil(() => preview.IsVisible && send.IsEnabled);
+                Assert.Equal(1, reads);
+                Assert.Equal(reviewed, preview.Text);
+                Assert.True(copyDiagnostics.IsVisible);
+                send.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                send.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                Assert.Equal(3, submissions.Count);
+                Assert.NotEqual(submissions[0].ReportId, submissions[1].ReportId);
+                Assert.Equal(submissions[1], submissions[2]);
+                Assert.Equal(reviewed, submissions[2].Details.Logs);
+                Assert.True(dialog.WasSubmitted);
+            }
+            finally { dialog.Close(); }
+        }
+        finally
+        {
+            viewModel.Shutdown();
+            main.CloseWithoutPrompt();
+        }
+    });
 
     private static MeetingSummary ReadySummary() => new(SummaryState.Complete, DateTimeOffset.UtcNow, "Qwen3.5-4B-Q4_K_M", 80,
         new MeetingNotes("Harbor launch weekly sync",

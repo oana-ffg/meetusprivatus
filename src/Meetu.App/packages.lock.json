@@ -143,12 +143,16 @@
         "resolved": "1.9.1",
         "contentHash": "5itvwa/WN+e8dFa6izByrG9yeHEKi+hRQPtAlcoRxvSJZMq4+q9z7JEm36hmbcAJZ2Jiyaai/yFOPfFcdDjK+Q=="
       },
+      "meetu.issuereporting": {
+        "type": "Project"
+      },
       "meetus": {
         "type": "Project",
         "dependencies": {
           "LLamaSharp": "[0.30.0, )",
           "LLamaSharp.Backend.Cpu": "[0.30.0, )",
           "LLamaSharp.Backend.Vulkan.Windows": "[0.30.0, )",
+          "Meetu.IssueReporting": "[0.2.0-preview.2, )",
           "Microsoft.ML.OnnxRuntime": "[1.28.0, )",
           "NAudio.Wasapi": "[3.1.0, )",
           "Velopack": "[1.2.161, )",

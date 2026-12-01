@@ -16,6 +16,7 @@ public static class Program
         {
             if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
                 throw new PlatformNotSupportedException("Meetus Privatus requires Windows 11.");
+            if (args is ["report-issue"]) return await IssueReportCommand.RunAsync();
             if (args.Length == 0 || args[0] is not ("worker" or "summarize" or "check-update" or "download-model" or "download-speech-model")) return UnknownCommandExitCode;
             var options = ParseOptions(args[1..]);
             var paths = new StatePaths(options.GetValueOrDefault("state-dir"));
@@ -37,7 +38,7 @@ public static class Program
         }
         catch (Exception exception)
         {
-            Report($"error {exception.Message}");
+            Report(args is ["report-issue"] ? "error Issue report helper failed." : $"error {exception.Message}");
             return UnhandledFailureExitCode;
         }
     }

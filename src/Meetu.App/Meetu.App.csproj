@@ -18,4 +18,7 @@
     <ProjectReference Include="../Meetu/Meetu.csproj" />
     <Resource Include="Assets\app.ico" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Meetu.IssueReporting\Meetu.IssueReporting.csproj" />
+  </ItemGroup>
 </Project>

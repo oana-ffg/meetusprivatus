@@ -30,6 +30,7 @@ Produce useful text that jogs the user's memory about meeting discussions and in
 - Local models only, including for summaries. No cloud meeting integrations, bots, calendars, or automatic meeting joining.
 - Downloading a public model when the user asks is approved; offline import must work. Setup/build networking never authorizes disclosure of meeting content or application networking.
 - Checking for updates runs only when the user presses the button, in a separate helper process. It may fetch public release metadata and packages; it must never read or upload meeting content. The same applies to downloading a public summary or transcription model. No automatic invocation. Offline installation must remain possible.
+- Sending an issue report requires an explicit button press and uses a separate helper process that receives only the form fields, app version, OS, and optionally the exact allowlisted diagnostics the user has previewed. Diagnostics start off and exclude private meeting content, device identifiers, and local paths. Failed submissions preserve the draft and offer copying and GitHub Issues.
 - No durable audio recordings. Short temporary clips are allowed and must be deleted promptly after transcript commit.
 - Allow up to **one hour of pending audio**, bounded across both sources by age and bytes; never retain processed audio for the entire allowance unnecessarily.
 - Confirmed overload behavior: stop capture, preserve completed text, mark gaps, and delete audio before expiry. Do not silently extend retention or auto-restart.

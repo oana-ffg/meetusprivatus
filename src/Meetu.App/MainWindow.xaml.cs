@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shell;
 using Meetu.App.ViewModels;
+using Meetu.IssueReporting;
 
 namespace Meetu.App;
 
@@ -14,6 +15,8 @@ public partial class MainWindow : Window
     private ScrollViewer? transcriptScroller;
     private bool followLatest;
     private bool closingConfirmed;
+    private bool hideFromCapture;
+    private ReportDraft? issueDraft;
 
     public MainWindow(MainViewModel viewModel)
     {
@@ -42,8 +45,8 @@ public partial class MainWindow : Window
 
     private void ApplyCapturePrivacy()
     {
-        var hide = viewModel.Paths.LoadConfig().HideWindowFromScreenSharing;
-        if (!WindowPrivacy.Apply(this, hide))
+        hideFromCapture = viewModel.Paths.LoadConfig().HideWindowFromScreenSharing;
+        if (!WindowPrivacy.Apply(this, hideFromCapture))
             viewModel.ShowError("Windows would not change whether this window appears in screen shares. Be careful what you share.");
     }
 
@@ -53,6 +56,14 @@ public partial class MainWindow : Window
         if (settings.ShowDialog() != true) return;
         ApplyCapturePrivacy();
         viewModel.RefreshAfterSettingsChange();
+    }
+
+    private void OpenReportIssue(object sender, RoutedEventArgs e)
+    {
+        issueDraft ??= new ReportDraft(IssueReportEnvironment.AppVersion, IssueReportEnvironment.Os);
+        var dialog = new ReportIssueWindow(issueDraft, () => IssueReportEnvironment.ReadDiagnostics(viewModel.Paths), hideFromCapture) { Owner = this };
+        dialog.ShowDialog();
+        if (dialog.WasSubmitted) issueDraft = null;
     }
 
     private async void DeleteMeetingClicked(object sender, RoutedEventArgs e)

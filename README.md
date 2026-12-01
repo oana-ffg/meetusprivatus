@@ -24,6 +24,7 @@ The ZIP includes the .NET runtime and verified Whisper/Silero models. No account
 - **After you stop:** the rest of the audio is transcribed, then the summary appears: overview, action items with owners and deadlines, decisions, and key points. Each action item's timestamp links to that moment in the transcript, so you can check it. Copy the summary or transcript with one click.
 - **Prior meetings:** they are listed on the left. Summaries give them readable titles. To delete one, right-click it and confirm. Deletion is permanent: it skips the Recycle Bin.
 - **Settings** (gear icon): microphone, output device, auto-stop duration, save location, transcription model, summaries, GPU use, and screen-share privacy. Changes apply to the next recording.
+- **Report Issue** at the bottom of the sidebar opens a form where you can describe the problem and optionally leave a reply email. Diagnostic sharing starts off. If you enable it, review the exact text before sending. If sending fails, you can copy the report and open [GitHub Issues](https://github.com/oana-ffg/meetusprivatus/issues). The copied report leaves out the reply email and diagnostics. You can copy reviewed diagnostics separately.
 
 **The window is hidden from screen sharing and screenshots by default.** Live text can include notes you spoke while muted, so sharing your whole screen shows nothing where this window is. You can turn this off in Settings.
 
@@ -66,7 +67,7 @@ Summaries are machine-generated from a machine transcript and can get things wro
 
 **Press Check for updates at the bottom of the sidebar, then Restart to update when it is ready.** Saved meetings, settings, and downloaded models are kept. Updating is refused while a recording is running or finishing.
 
-The app never checks by itself. Pressing the button runs a separate helper process that contacts this repository's public GitHub Releases and downloads the verified package, so neither the app nor the recording process ever connects to anything, and the update step reads no meeting content. Package hashes detect corrupted downloads, but releases are not publisher-signed, so authenticity relies on HTTPS and control of the GitHub repository.
+The app never checks by itself. Pressing the button runs a separate helper process that contacts this repository's public GitHub Releases and downloads the verified package. The app and recording process stay offline, and the update helper reads no meeting content. Package hashes detect corrupted downloads, but releases are not publisher-signed, so authenticity relies on HTTPS and control of the GitHub repository.
 
 **Without internet:** extract the new ZIP into a new folder, then move the `transcripts` and `models` folders across from the old one. Settings live in `%LOCALAPPDATA%\MeetusPrivatus` and carry over. For the summary model, place a verified `Qwen3.5-4B-Q4_K_M.gguf` in `models` beside `Meetus Privatus.exe`, or choose a local GGUF file in Settings.
 
@@ -90,7 +91,7 @@ Speech models can mishear accents, names, numbers, silence, and words split at c
 
 After a crash, abandoned owned audio is removed the next time the app opens or a recording starts. Cleanup refuses an active recording and preserves unrelated files and finalized text. Crashes or suspension can leave clips until then.
 
-The app and the recording process have no outbound workflow, telemetry, cloud service, automatic download, or network listener, and neither does the summarizer. Summaries run in-process with llama.cpp, with no local server. Only three actions reach the network, each when you press its button: downloading the summary model, downloading a transcription model, and checking for updates. All run in a separate helper process, which reads no meeting content. The app talks to the recording process over a current-user-only named pipe. Newly created private directories restrict access to the current Windows user. OS memory/paging/dumps/backups, a compromised OS, and user-configured synchronization remain outside the app's control. Ordinary deletion is not forensic erasure. Zoom/Teams use their own network connections.
+Recording and summarization run locally. The app has no telemetry, automatic downloads, or network listener. Summaries run in-process with llama.cpp, with no local server. Downloading a model, checking for updates, and sending an issue report each require a button press and run in a separate helper process. The report helper sends the text you enter, app version, and OS. It attaches the diagnostic preview only if you opt in. The preview includes selected metadata such as packaged Whisper model names, timing, and error counts. Audio, transcripts, meeting summaries, participant names, device identifiers, and file paths are excluded. The app talks to the recording process over a current-user-only named pipe. Newly created private directories restrict access to the current Windows user. OS memory/paging/dumps/backups, a compromised OS, and user-configured synchronization remain outside the app's control. Ordinary deletion is not forensic erasure. Zoom/Teams use their own network connections.
 
 Failures are shown in the app; there are no notification pop-ups. Audio-device failures stop or fail a session instead of silently rerouting capture.
 
@@ -113,6 +114,8 @@ Copy `models` into `.artifacts\publish\models` to run the published app. `Meetus
 The normal suite skips native checks and uses a scripted model for summaries, so it needs neither audio devices nor the summary model. Its window tests render the real windows off-screen. Set `MEETUS_UI_SNAPSHOTS` to a folder to save what each state looks like.
 
 `test-native.ps1` downloads a hash-pinned **public JFK speech fixture** if absent, tests speech/silence and output-device playback-to-text, validates baseline CPU in a fresh process, and, if they are in `models`, runs Parakeet and runs the summary model on the CPU and GPU. The playback check briefly plays quiet public speech through the current output device and never opens the mic. Close meetings/media first: it refuses unrelated active playback before/during capture and before writing/transcribing captured data. This polling guard cannot guarantee detection of very brief sounds.
+
+The issue-reporting protocol tests also run on macOS and Linux with the .NET 10 SDK using `dotnet test tests/Meetu.IssueReporting.Tests/Meetu.IssueReporting.Tests.csproj`.
 
 `test-updates.ps1` packages two versions, extracts the first, presses the real buttons through UI Automation against a local feed, and checks that the new version runs and that synthetic meetings and the model survive. It opens no mic and does not contact GitHub.
 
