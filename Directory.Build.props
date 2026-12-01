@@ -8,7 +8,7 @@
     <Deterministic>true</Deterministic>
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
     <!-- Scripts read the release version from here. -->
-    <Version>0.2.0-preview.2</Version>
+    <Version>0.2.0-preview.3</Version>
     <WhisperVersion>1.9.1</WhisperVersion>
     <LLamaSharpVersion>0.30.0</LLamaSharpVersion>
     <!-- Held at 1.28: later official builds add a telemetry uploader that would make network calls from the recording process. -->
