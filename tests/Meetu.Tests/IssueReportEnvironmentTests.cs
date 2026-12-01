@@ -5,6 +5,17 @@ namespace Meetu.Tests;
 
 public sealed class IssueReportEnvironmentTests
 {
+    [Theory]
+    [InlineData("v1.2", "1.2")]
+    [InlineData("V1.2-preview+build", "1.2-preview")]
+    [InlineData("vv1.2", "v1.2")]
+    [InlineData("", "2.3.4.5")]
+    [InlineData(null, "2.3.4.5")]
+    public void NormalizesTheInformationalVersionOrUsesTheAssemblyVersion(string? informationalVersion, string expected)
+    {
+        Assert.Equal(expected, IssueReportEnvironment.FormatAppVersion(informationalVersion, new Version(2, 3, 4, 5)));
+    }
+
     [Fact]
     public void DiagnosticsReadStatusAndSessionFilesAndExcludePrivateMetadata()
     {

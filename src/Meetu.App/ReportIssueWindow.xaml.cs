@@ -70,11 +70,17 @@ public partial class ReportIssueWindow : Window
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or
                 JsonException or InvalidDataException or NotSupportedException)
             {
-                if (closed) return;
-                IncludeLogs.IsChecked = false;
-                ShowStatus("A safe diagnostics preview could not be prepared. You can still send the text report.");
+                // Expected diagnostics read failures are reported in the dialog below.
             }
-            finally { loadingDiagnostics = false; }
+            finally
+            {
+                loadingDiagnostics = false;
+                if (!closed && draft.IncludeLogs && draft.Diagnostics is null)
+                {
+                    IncludeLogs.IsChecked = false;
+                    ShowStatus("A safe diagnostics preview could not be prepared. You can still send the text report.");
+                }
+            }
         }
         if (closed) return;
         RefreshDiagnostics();
@@ -135,7 +141,7 @@ public partial class ReportIssueWindow : Window
             }
             catch (Exception exception) when (exception is IOException or InvalidOperationException or Win32Exception or JsonException or UnauthorizedAccessException)
             {
-                if (!closed) ShowFailure("The report helper could not complete the request. Retry with the same details or use GitHub Issues.");
+                if (!closed) ShowFailure("The report helper could not complete the request. Retry with the same details or choose Open Public GitHub Issues.");
             }
             finally
             {
@@ -168,14 +174,14 @@ public partial class ReportIssueWindow : Window
             ReportStatus.ReportPending => "This report is still being processed. Keep the same details when you retry.",
             ReportStatus.ReportIdConflict => "This ID belongs to an unresolved report with different details. Choose Start Separate Report to give this draft a new ID.",
             ReportStatus.BodyTooLarge => "The report is too large. Shorten it or turn off diagnostics before sending again.",
-            ReportStatus.UnsupportedMediaType => "The service rejected the report format. You can copy the report and use GitHub Issues.",
+            ReportStatus.UnsupportedMediaType => "The service rejected the report format. You can copy the report and choose Open Public GitHub Issues.",
             ReportStatus.RateLimited => "The reporting service is limiting requests. Try again later.",
             ReportStatus.DuplicateReport => "An identical report was recently submitted or is still being processed.",
             ReportStatus.DeliveryFailed => "The service could not confirm delivery. Keep the same details when you retry.",
             ReportStatus.ServiceUnavailable => "The reporting service is temporarily unavailable. Try again later.",
             ReportStatus.NetworkError => "Could not reach the reporting service or confirm delivery. Check your connection and retry with the same details.",
             ReportStatus.RetryWindowExpired => "The previous report may already have been delivered. Its retry window has expired. Choose Start Separate Report to give this draft a new ID.",
-            _ => "The service returned an unexpected response. Retry with the same details or use GitHub Issues."
+            _ => "The service returned an unexpected response. Retry with the same details or choose Open Public GitHub Issues."
         };
         if (result.RetryAt is { } retry && retry > DateTimeOffset.UtcNow)
             error += $" You can retry after {retry.ToLocalTime():G}.";
@@ -202,7 +208,9 @@ public partial class ReportIssueWindow : Window
         if (!draft.StartSeparateReport()) return;
         RefreshSeparateReportButton();
         RefreshSendButton();
-        ShowStatus("A new report ID is ready. Choose Send report to submit this draft as a separate report.");
+        ShowStatus(draft.RetryAt is { } retry && retry > DateTimeOffset.UtcNow
+            ? $"A new report ID is ready. You can send the separate report after {retry.ToLocalTime():G}."
+            : "A new report ID is ready. Choose Send report to submit this draft as a separate report.");
         if (SendButton.IsEnabled) SendButton.Focus();
     }
 

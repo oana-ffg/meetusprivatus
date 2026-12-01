@@ -48,10 +48,9 @@ public sealed class IssueIntakeClient(HttpClient http, TimeProvider? clock = nul
                 string token;
                 int difficulty;
                 TimeSpan budget;
-                long receivedAt;
+                var requestedAt = clock.GetTimestamp();
                 using (var response = await http.GetAsync(new Uri(BaseUri, "/v1/challenge"), cancellationToken).ConfigureAwait(false))
                 {
-                    receivedAt = clock.GetTimestamp();
                     if (response.StatusCode != HttpStatusCode.OK)
                         return await ReadResultAsync(response, submission.ReportId, cancellationToken).ConfigureAwait(false);
                     var challenge = await response.Content.ReadFromJsonAsync<Challenge>(cancellationToken).ConfigureAwait(false);
@@ -66,14 +65,15 @@ public sealed class IssueIntakeClient(HttpClient http, TimeProvider? clock = nul
                         : TimeSpan.FromMinutes(4.5);
                 }
 
-                var nonce = await SolveLiveChallengeAsync(token, difficulty, budget - clock.GetElapsedTime(receivedAt),
+                // Include the challenge request time so network delays cannot extend the solve budget.
+                var nonce = await SolveLiveChallengeAsync(token, difficulty, budget - clock.GetElapsedTime(requestedAt),
                     cancellationToken).ConfigureAwait(false);
                 byte[]? body;
                 try { body = nonce is null ? null : ReportPayload.Serialize(submission, token, nonce); }
                 catch (ReportValidationException) { return new(ReportStatus.BodyTooLarge); }
 
                 if (clock.GetUtcNow() >= retryDeadline) break;
-                if (body is null || clock.GetElapsedTime(receivedAt) >= budget)
+                if (body is null || clock.GetElapsedTime(requestedAt) >= budget)
                 {
                     if (refreshedChallenge) return new(ReportStatus.InvalidChallenge);
                     refreshedChallenge = true;

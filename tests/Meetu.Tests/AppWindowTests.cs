@@ -201,19 +201,31 @@ public sealed class AppWindowTests
     });
 
     [Theory]
-    [InlineData("null")]
-    [InlineData("{")]
-    [InlineData(null)]
-    public Task CanSendWithoutDiagnosticsWhenThePreviewFails(string? config) => WpfHost.RunAsync(async () =>
+    [InlineData("null", false)]
+    [InlineData("{", false)]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    public Task CanSendWithoutDiagnosticsWhenThePreviewFails(string? config, bool unexpectedFailure) => WpfHost.RunAsync(async () =>
     {
         using var root = new TestDirectory();
         var paths = new StatePaths(Path.Combine(root.Path, "state"));
         if (config is not null) File.WriteAllText(paths.ConfigFile, config);
         var draft = new ReportDraft("0.2.0", "Windows 11 x64") { Message = "Recording stopped early." };
         var submissions = new List<ReportSubmission>();
-        var dialog = new ReportIssueWindow(draft, () => config is null
-                ? throw new NotSupportedException("Unsupported diagnostics source.")
-                : IssueReportEnvironment.ReadDiagnostics(paths),
+        var unexpected = new InvalidOperationException("Unexpected diagnostics failure.");
+        var reported = false;
+        DispatcherUnhandledExceptionEventHandler recordFailure = (_, e) =>
+        {
+            if (!ReferenceEquals(e.Exception, unexpected)) return;
+            reported = true;
+            e.Handled = true;
+        };
+        var dialog = new ReportIssueWindow(draft, () =>
+            {
+                if (unexpectedFailure) throw unexpected;
+                if (config is null) throw new NotSupportedException("Unsupported diagnostics source.");
+                return IssueReportEnvironment.ReadDiagnostics(paths);
+            },
             hideFromCapture: false, send: (submission, _) =>
             {
                 submissions.Add(submission);
@@ -223,6 +235,7 @@ public sealed class AppWindowTests
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false
         };
         dialog.Show();
+        dialog.Dispatcher.UnhandledException += recordFailure;
         try
         {
             var logs = Assert.IsType<CheckBox>(dialog.FindName("IncludeLogs"));
@@ -230,7 +243,7 @@ public sealed class AppWindowTests
             var status = Assert.IsType<TextBlock>(dialog.FindName("StatusText"));
             var send = Assert.IsType<Button>(dialog.FindName("SendButton"));
             logs.IsChecked = true;
-            await WaitUntil(() => status.IsVisible && send.IsEnabled);
+            await WaitUntil(() => status.IsVisible && send.IsEnabled && (!unexpectedFailure || reported));
             Assert.Contains("A safe diagnostics preview could not be prepared.", status.Text);
             Assert.False(logs.IsChecked);
             Assert.False(preview.IsVisible);
@@ -241,7 +254,11 @@ public sealed class AppWindowTests
             Assert.Null(submission.Details.Logs);
             Assert.True(dialog.WasSubmitted);
         }
-        finally { dialog.Close(); }
+        finally
+        {
+            dialog.Dispatcher.UnhandledException -= recordFailure;
+            dialog.Close();
+        }
     });
 
     private static MeetingSummary ReadySummary() => new(SummaryState.Complete, DateTimeOffset.UtcNow, "Qwen3.5-4B-Q4_K_M", 80,

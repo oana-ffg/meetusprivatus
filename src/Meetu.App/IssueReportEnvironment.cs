@@ -12,11 +12,15 @@ internal static class IssueReportEnvironment
 
     internal static string Os { get; } = $"Windows {Environment.OSVersion.Version} ({RuntimeInformation.OSArchitecture})";
 
-    private static string ReadAppVersion(Assembly assembly)
+    private static string ReadAppVersion(Assembly assembly) =>
+        FormatAppVersion(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
+            assembly.GetName().Version);
+
+    internal static string FormatAppVersion(string? informationalVersion, Version? assemblyVersion)
     {
-        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+', 2)[0]
-            ?? assembly.GetName().Version?.ToString() ?? "";
-        return version.Length > 0 && version[0] is 'v' or 'V' ? version[1..] : version;
+        var version = informationalVersion?.Split('+', 2)[0];
+        if (version is { Length: > 0 } && version[0] is 'v' or 'V') version = version[1..];
+        return string.IsNullOrEmpty(version) ? assemblyVersion?.ToString() ?? "" : version;
     }
 
     internal static string ReadDiagnostics(StatePaths paths)

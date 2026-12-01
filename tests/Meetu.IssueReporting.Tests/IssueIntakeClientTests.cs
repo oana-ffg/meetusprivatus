@@ -28,6 +28,17 @@ public sealed class IssueIntakeClientTests
 {
     private sealed record Request(HttpMethod Method, Uri Uri, string? ContentType, byte[]? Body);
 
+    private sealed class TrackedChallengeContent(string json) : StringContent(json)
+    {
+        internal bool Disposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) Disposed = true;
+            base.Dispose(disposing);
+        }
+    }
+
     private sealed class ScriptedHandler(params Func<HttpResponseMessage>[] replies) : HttpMessageHandler
     {
         internal List<Request> Requests { get; } = [];
@@ -123,6 +134,37 @@ public sealed class IssueIntakeClientTests
         Assert.Equal(new[] { HttpMethod.Get, HttpMethod.Post }, handler.Requests.Select(request => request.Method));
         using var posted = JsonDocument.Parse(handler.Requests[1].Body!);
         Assert.Equal("3991", posted.RootElement.GetProperty("challengeNonce").GetString());
+    }
+
+    [Theory]
+    [InlineData(true, 283)]
+    [InlineData(false, 258)]
+    public async Task CountsRequestTimeAndDisposesChallengeContentBeforeSolving(bool includeDate, int expectedSeconds)
+    {
+        var clock = new TestClock();
+        using var content = new TrackedChallengeContent(JsonSerializer.Serialize(new
+        {
+            token = "meetu-test", difficulty = 12, expiresAt = clock.Now.AddMinutes(5)
+        }));
+        var handler = new ScriptedHandler(() =>
+        {
+            clock.Elapsed += TimeSpan.FromSeconds(12);
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            if (includeDate) response.Headers.Date = clock.Now;
+            return response;
+        }, () => Accepted(201));
+        TimeSpan? solveBudget = null;
+        clock.OnTimerCreated = budget =>
+        {
+            Assert.True(content.Disposed);
+            solveBudget = budget;
+        };
+        using var http = new HttpClient(handler);
+
+        var result = await new IssueIntakeClient(http, clock).SubmitAsync(Submission(clock), CancellationToken.None);
+
+        Assert.Equal(ReportStatus.Submitted, result.Status);
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), solveBudget);
     }
 
     [Theory]

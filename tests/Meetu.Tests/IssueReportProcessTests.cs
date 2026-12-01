@@ -29,9 +29,10 @@ public sealed class IssueReportProcessTests
         using var child = StartHelper(proxy);
         try
         {
-            await child.StandardInput.WriteLineAsync(JsonSerializer.Serialize(ValidSubmission()).AsMemory(), timeout.Token);
+            await child.StandardInput.WriteLineAsync(JsonSerializer.Serialize(ChallengeOnlySubmission()).AsMemory(), timeout.Token);
             await child.StandardInput.FlushAsync(timeout.Token);
             using var connection = await proxy.AcceptTcpClientAsync(timeout.Token);
+            await AssertChallengeTunnelAsync(connection, timeout.Token);
             child.StandardInput.Close();
             await child.WaitForExitAsync(timeout.Token);
             Assert.Equal(1, child.ExitCode);
@@ -55,10 +56,11 @@ public sealed class IssueReportProcessTests
         using var proxy = new TcpListener(IPAddress.Loopback, 0);
         proxy.Start();
         using var child = StartHelper(proxy);
-        var exchange = IssueReportProcess.ExchangeAsync(child, ValidSubmission(), cancellation.Token);
+        var exchange = IssueReportProcess.ExchangeAsync(child, ChallengeOnlySubmission(), cancellation.Token);
         try
         {
             using var connection = await proxy.AcceptTcpClientAsync(timeout.Token);
+            await AssertChallengeTunnelAsync(connection, timeout.Token);
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => exchange);
             Assert.True(child.HasExited);
@@ -70,9 +72,27 @@ public sealed class IssueReportProcessTests
         }
     }
 
-    private static ReportSubmission ValidSubmission() =>
-        new(Guid.NewGuid(), new ReportDetails("0.2.0", "Windows 11 x64", null, "Synthetic report.", null, false, null),
+    private static ReportSubmission ChallengeOnlySubmission()
+    {
+        const int protocolBodyLimit = 65_536;
+        var submission = new ReportSubmission(Guid.NewGuid(),
+            new ReportDetails("0.2.0", "Windows 11 x64", null, new string('\u0001', 4000), null, true, ""),
             DateTimeOffset.UtcNow);
+        // Fill the client-side limit with the form alone so adding any challenge token makes a POST impossible.
+        var padding = protocolBodyLimit - ReportPayload.Serialize(submission, "", "").Length;
+        submission = submission with { Details = ReportPayload.Validate(submission.Details with { Logs = new string('x', padding) }) };
+        Assert.Equal(protocolBodyLimit, ReportPayload.Serialize(submission, "", "").Length);
+        Assert.Throws<ReportValidationException>(() => ReportPayload.Serialize(submission, "a", "0"));
+        return submission;
+    }
+
+    private static async Task AssertChallengeTunnelAsync(TcpClient connection, CancellationToken cancellationToken)
+    {
+        using var request = new StreamReader(connection.GetStream(), leaveOpen: true);
+        var connect = await request.ReadLineAsync(cancellationToken);
+        Assert.StartsWith("CONNECT issue-intake.firefungames.workers.dev:443 HTTP/", connect);
+        // Leave the connection open with no reply while the caller exercises cancellation.
+    }
 
     private static Process StartHelper(TcpListener proxy)
     {
