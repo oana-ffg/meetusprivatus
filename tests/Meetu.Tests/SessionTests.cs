@@ -158,6 +158,44 @@ public sealed class SessionTests
         }
     }
 
+    [Fact]
+    public async Task AClipThatCannotBeDeletedStopsCaptureButQueuedSpeechIsStillTranscribed()
+    {
+        using var directory = new TestDirectory();
+        var paths = new StatePaths(Path.Combine(directory.Path, "state"));
+        var model = Path.Combine(directory.Path, "synthetic-model.bin"); File.WriteAllBytes(model, [0]);
+        var config = new AppConfig { OutputDirectory = Path.Combine(directory.Path, "transcripts"),
+            SpeechModelId = SpeechModels.IncludedWhisperId, ModelPath = model, VadPath = model, ClipSeconds = 5 };
+        var capture = new SyntheticCapture();
+        var recognizer = new PausedRecognizer();
+        var session = new CaptureSession(config, paths, _ => capture, _ => recognizer);
+        using var workerLock = new FileStream(Path.Combine(paths.Root, "worker.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var run = session.RunAsync();
+        try
+        {
+            await capture.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            for (var packet = 0; packet < 5; packet++) capture.Emit(AudioSource.Local);
+            await recognizer.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var workspace = Assert.Single(Directory.GetDirectories(paths.AudioRoot));
+            var clip = Assert.Single(Directory.GetFiles(workspace, "*.pcm"));
+            for (var packet = 0; packet < 5; packet++) capture.Emit(AudioSource.Local);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!ClosedClips(workspace, 2)) await Task.Delay(10, timeout.Token);
+            // Another program, such as a scanner, holds the clip without allowing it to be deleted.
+            using (new FileStream(clip, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                recognizer.Resume.TrySetResult();
+                // Nobody presses Stop: the user must find out now, not after an hour of untranscribed audio.
+                await capture.Stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+        }
+        finally { session.Stop(); recognizer.Resume.TrySetResult(); await run.WaitAsync(TimeSpan.FromSeconds(5)); }
+        Assert.Equal("Failed", session.Status.State);
+        Assert.Contains("could not be deleted", session.Status.Error);
+        var text = File.ReadAllText(Path.Combine(session.Status.SessionDirectory!, "local.txt"));
+        Assert.Equal(2, text.Split("Synthetic queued speech.").Length - 1);
+    }
+
     private static bool ClosedClips(string workspace, int count)
     {
         var files = Directory.GetFiles(workspace, "*.pcm");

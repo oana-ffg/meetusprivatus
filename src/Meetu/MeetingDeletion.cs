@@ -7,9 +7,6 @@ namespace Meetu;
 // leaves a meeting that is still listed and can be deleted again, rather than hidden private text.
 public static partial class MeetingDeletion
 {
-    private const int MaximumRetries = 5;
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(50);
-
     // The app's atomic writes can leave a uniquely named temporary file behind if they are interrupted.
     [GeneratedRegex(@"^(local\.txt|remote\.txt|summary\.json|summary\.md|session\.json)(\.[0-9a-f]{32}\.tmp)?$")]
     private static partial Regex MeetingFile();
@@ -27,7 +24,7 @@ public static partial class MeetingDeletion
         LocalPath.Require(records);
         DeleteMatching(records, RecordFile());
         DeleteMatching(directory, MeetingFile(), SessionMetadata.FileName);
-        Retried(() => File.Delete(Path.Combine(directory, SessionMetadata.FileName)));
+        FileContention.Retry(() => File.Delete(Path.Combine(directory, SessionMetadata.FileName)));
         return RemoveIfEmpty(records) && RemoveIfEmpty(directory);
     }
 
@@ -36,24 +33,14 @@ public static partial class MeetingDeletion
         foreach (var file in new DirectoryInfo(directory).EnumerateFiles())
         {
             if (file.Name == except || !pattern.IsMatch(file.Name) || (file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-            Retried(file.Delete);
+            FileContention.Retry(file.Delete);
         }
     }
 
     private static bool RemoveIfEmpty(string directory)
     {
         if (Directory.EnumerateFileSystemEntries(directory).Any()) return false;
-        Retried(() => Directory.Delete(directory));
+        FileContention.Retry(() => Directory.Delete(directory));
         return true;
-    }
-
-    // Antivirus and search indexing can hold a file for a moment after it was last used.
-    private static void Retried(Action delete)
-    {
-        for (var retry = 0; ; retry++)
-        {
-            try { delete(); return; }
-            catch (Exception exception) when (retry < MaximumRetries && exception is IOException or UnauthorizedAccessException) { Thread.Sleep(RetryDelay); }
-        }
     }
 }
