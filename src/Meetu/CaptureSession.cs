@@ -187,7 +187,7 @@ public sealed class CaptureSession
             try { if (recognizer is not null) await recognizer.DisposeAsync(); }
             catch { Volatile.Write(ref status, Status with { State = "Failed", Error = "Model cleanup failed; committed text is preserved." }); }
             try { workspace?.Dispose(); budget.Clear(); }
-            catch { Volatile.Write(ref status, Status with { State = "Failed", Error = "Temporary audio cleanup failed. Run cleanup after this worker exits; owned audio may remain." }); }
+            catch { Volatile.Write(ref status, Status with { State = "Failed", Error = "Temporary audio cleanup failed, so some audio may remain. It is removed when the app next opens or a recording starts." }); }
             Update(Status);
         }
     }
@@ -246,9 +246,18 @@ public sealed class CaptureSession
             }
             finally
             {
-                if (work.Clip is { } clip) { File.Delete(clip.Path); budget.Remove(clip.Id); }
+                if (work.Clip is { } clip) { DeleteProcessed(clip); budget.Remove(clip.Id); }
             }
         }
+    }
+
+    // Audio that stays on disk ends the recording, visibly, but not the transcription of clips already queued.
+    // Workspace cleanup tries the file again when the session ends.
+    private void DeleteProcessed(AudioClip clip)
+    {
+        try { FileContention.Retry(() => File.Delete(clip.Path)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        { fault.TrySetResult("Transcribed audio could not be deleted. Capture stopped; close anything scanning or using the app's files."); }
     }
 
     private static async Task<TranscriptRecord> TranscribeOrMarkMissingAsync(AudioClip clip, IClipRecognizer recognizer,
