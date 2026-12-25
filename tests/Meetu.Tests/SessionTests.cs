@@ -167,7 +167,8 @@ public sealed class SessionTests
         var config = new AppConfig { OutputDirectory = Path.Combine(directory.Path, "transcripts"),
             SpeechModelId = SpeechModels.IncludedWhisperId, ModelPath = model, VadPath = model, ClipSeconds = 5 };
         var capture = new SyntheticCapture();
-        var recognizer = new PausedRecognizer();
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recognizer = new PausedRecognizer { BeforeSecondClip = released.Task };
         var session = new CaptureSession(config, paths, _ => capture, _ => recognizer);
         using var workerLock = new FileStream(Path.Combine(paths.Root, "worker.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var run = session.RunAsync();
@@ -189,11 +190,13 @@ public sealed class SessionTests
                 await capture.Stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
             }
         }
-        finally { session.Stop(); recognizer.Resume.TrySetResult(); await run.WaitAsync(TimeSpan.FromSeconds(5)); }
+        finally { session.Stop(); recognizer.Resume.TrySetResult(); released.TrySetResult(); await run.WaitAsync(TimeSpan.FromSeconds(5)); }
         Assert.Equal("Failed", session.Status.State);
         Assert.Contains("could not be deleted", session.Status.Error);
         var text = File.ReadAllText(Path.Combine(session.Status.SessionDirectory!, "local.txt"));
         Assert.Equal(2, text.Split("Synthetic queued speech.").Length - 1);
+        // Released by then, so cleanup at the end of the session removes the held clip too.
+        Assert.Empty(Directory.GetDirectories(paths.AudioRoot));
     }
 
     private static bool ClosedClips(string workspace, int count)
@@ -241,12 +244,14 @@ public sealed class SessionTests
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task BeforeSecondClip { get; init; } = Task.CompletedTask;
         public List<AudioClip> Completed { get; } = [];
         public bool Disposed { get; private set; }
         public async Task<TranscriptRecord> TranscribeAsync(AudioClip clip, CancellationToken cancellationToken)
         {
             Started.TrySetResult();
             await Resume.Task.WaitAsync(cancellationToken);
+            if (Completed.Count == 1) await BeforeSecondClip.WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             Assert.Equal(clip.SampleCount * 2, File.ReadAllBytes(clip.Path).Length);
             Completed.Add(clip);
