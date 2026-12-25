@@ -308,14 +308,18 @@ public sealed class AppWindowTests
                 await using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(cancellationToken);
-                var command = new byte[1];
-                if (await pipe.ReadAsync(command, cancellationToken) != 1) continue;
-                if (command[0] == 1)
+                try
                 {
-                    StopRequested = true;
-                    Status = Status with { State = "Finishing" };
+                    var command = new byte[1];
+                    if (await pipe.ReadAsync(command, cancellationToken) != 1) continue;
+                    if (command[0] == 1)
+                    {
+                        StopRequested = true;
+                        Status = Status with { State = "Finishing" };
+                    }
+                    await pipe.WriteAsync(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Status, JsonFiles.Options), cancellationToken);
                 }
-                await pipe.WriteAsync(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Status, JsonFiles.Options), cancellationToken);
+                catch (IOException) { } // The app gave up on a slow reply. Like the real worker, answer its next request.
             }
         }
     }
@@ -521,12 +525,11 @@ public sealed class AppWindowTests
             await Select(viewModel, window, 0);
             var detail = viewModel.Detail!;
             detail.SelectedTab = 0;
-            TranscriptRow? shown = null;
-            detail.ScrollRequested += row => shown = row;
             var item = detail.ActionItems[0];
             item.Jump.Execute(item.Item.Time);
             Assert.Equal(1, detail.SelectedTab);
-            Assert.Equal("I can talk to Rafael in legal. I'll get that sorted by Wednesday.", shown?.Text);
+            var shown = Assert.IsType<TranscriptRow>(((ListBox)window.FindName("TranscriptList")).SelectedItem);
+            Assert.Equal("I can talk to Rafael in legal. I'll get that sorted by Wednesday.", shown.Text);
         }
         finally
         {
