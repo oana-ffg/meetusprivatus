@@ -7,6 +7,49 @@ namespace Meetu.Tests;
 
 public sealed class SessionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATimeLimitOrLostDeviceEndsCaptureButKeepsWhatWasSaid(bool deviceLost)
+    {
+        using var directory = new TestDirectory();
+        var paths = new StatePaths(Path.Combine(directory.Path, "state"));
+        var model = Path.Combine(directory.Path, "synthetic-model.bin"); File.WriteAllBytes(model, [0]);
+        var config = new AppConfig { OutputDirectory = Path.Combine(directory.Path, "transcripts"),
+            SpeechModelId = SpeechModels.IncludedWhisperId, ModelPath = model, VadPath = model, ClipSeconds = 5, MaxSessionMinutes = 45 };
+        var capture = new SyntheticCapture();
+        var recognizer = new PausedRecognizer();
+        var time = new ManualDeadline();
+        var session = new CaptureSession(config, paths, _ => capture, _ => recognizer, time);
+        using var workerLock = new FileStream(Path.Combine(paths.Root, "worker.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var run = session.RunAsync();
+        try
+        {
+            await capture.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(TimeSpan.FromMinutes(45), time.DueTime);
+            for (var packet = 0; packet < 5; packet++) capture.Emit(AudioSource.Local);
+            await recognizer.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (deviceLost) capture.Unplugged = true;
+            else time.Reach();
+            // Nobody pressed Stop. Capture must end while the clip is still waiting for its text.
+            await capture.Stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("Finishing", session.Status.State);
+            recognizer.Resume.TrySetResult();
+            await run.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            session.Stop(); recognizer.Resume.TrySetResult();
+            await run.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        var saved = SessionMetadata.Read(session.Status.SessionDirectory!);
+        Assert.Equal(deviceLost ? "Failed" : "Complete", saved.State);
+        if (deviceLost) Assert.Contains("device is unavailable", saved.Error);
+        else Assert.Null(saved.Error);
+        Assert.Contains("Synthetic queued speech.", File.ReadAllText(Path.Combine(session.Status.SessionDirectory!, "local.txt")));
+        Assert.Empty(Directory.GetDirectories(paths.AudioRoot));
+    }
+
     [Fact]
     public async Task EmptyCallbacksCannotCreateGapsOrReplaceNativeAudioTiming()
     {
@@ -174,6 +217,23 @@ public sealed class SessionTests
         return true;
     }
 
+    // Holds the session's only timer, its time limit, until the test says that much time has passed.
+    private sealed class ManualDeadline : TimeProvider
+    {
+        private Action? reach;
+        public TimeSpan? DueTime { get; private set; }
+        public void Reach() => reach!();
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        { DueTime = dueTime; reach = () => callback(state); return new Timer(); }
+
+        private sealed class Timer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
     private sealed class SyntheticCapture : ISessionAudioCapture
     {
         private CaptureBuffer? receive;
@@ -183,7 +243,8 @@ public sealed class SessionTests
         public TaskCompletionSource Stopped { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string MicrophoneId => "synthetic-input";
         public string PlaybackId => "synthetic-output";
-        public bool DevicesActive => !Stopped.Task.IsCompleted;
+        public bool Unplugged { get; set; }
+        public bool DevicesActive => !Unplugged && !Stopped.Task.IsCompleted;
         public bool Disposed { get; private set; }
         public void Start(CaptureBuffer callback, Action<string> failed)
         { receive = callback; startedTimestamp = Stopwatch.GetTimestamp(); Started.TrySetResult(); }
