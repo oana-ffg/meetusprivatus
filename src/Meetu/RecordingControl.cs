@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace Meetu;
 
-// Shared by the command line and the desktop app, so both start and stop recordings identically.
+// What the desktop app needs to start, observe and recover from the separate recording process.
 public static class RecordingControl
 {
     // True while a worker owns its lock, including when it is too busy to answer the pipe. A null

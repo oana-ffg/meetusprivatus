@@ -1,3 +1,4 @@
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -270,6 +271,55 @@ public sealed class AppWindowTests
              new MeetingActionItem("Update the release plan and send it out", "Priya", "by Friday", "00:00:09"),
              new MeetingActionItem("Rerun the load test after the limit is raised", null, null, null)]));
 
+    // Stands in for the recording process: holds its lock and answers its control pipe, without any audio.
+    private sealed class FakeWorker : IAsyncDisposable
+    {
+        private readonly FileStream workerLock;
+        private readonly CancellationTokenSource stopAnswering = new();
+        private readonly Task server;
+        private SessionStatus status;
+
+        public FakeWorker(StatePaths paths, SessionStatus initial)
+        {
+            status = initial;
+            workerLock = new FileStream(Path.Combine(paths.Root, "worker.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            server = Task.Run(() => AnswerAsync(paths.PipeName, stopAnswering.Token));
+        }
+
+        public SessionStatus Status { get => Volatile.Read(ref status); set => Volatile.Write(ref status, value); }
+        public bool StopRequested { get; private set; }
+
+        public async Task StopAnsweringAsync()
+        {
+            await stopAnswering.CancelAsync();
+            try { await server; } catch (OperationCanceledException) { }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await StopAnsweringAsync();
+            await workerLock.DisposeAsync();
+        }
+
+        private async Task AnswerAsync(string pipeName, CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                await using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await pipe.WaitForConnectionAsync(cancellationToken);
+                var command = new byte[1];
+                if (await pipe.ReadAsync(command, cancellationToken) != 1) continue;
+                if (command[0] == 1)
+                {
+                    StopRequested = true;
+                    Status = Status with { State = "Finishing" };
+                }
+                await pipe.WriteAsync(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Status, JsonFiles.Options), cancellationToken);
+            }
+        }
+    }
+
     // Polls until the condition holds, letting the dispatcher run the view model's background work.
     private static async Task WaitUntil(Func<bool> condition)
     {
@@ -390,27 +440,13 @@ public sealed class AppWindowTests
     {
         using var fixture = new Fixture(withSpeechModelChoice: false);
         var directory = fixture.AddMeeting(DateTimeOffset.UtcNow, state: "Capturing");
-        using var workerLock = new FileStream(Path.Combine(fixture.Paths.Root, "worker.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        var status = new SessionStatus("Starting");
-        using var stopServer = new CancellationTokenSource();
-        var server = Task.Run(async () =>
-        {
-            while (!stopServer.IsCancellationRequested)
-            {
-                await using var pipe = new System.IO.Pipes.NamedPipeServerStream(fixture.Paths.PipeName, System.IO.Pipes.PipeDirection.InOut, 1,
-                    System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
-                await pipe.WaitForConnectionAsync(stopServer.Token);
-                var command = new byte[1];
-                if (await pipe.ReadAsync(command, stopServer.Token) == 1)
-                    await pipe.WriteAsync(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Volatile.Read(ref status), JsonFiles.Options), stopServer.Token);
-            }
-        }, stopServer.Token);
+        await using var worker = new FakeWorker(fixture.Paths, new SessionStatus("Starting"));
         var viewModel = new MainViewModel(fixture.Paths, modelsDirectory: fixture.Models);
         var window = Open(viewModel);
         try
         {
             await WaitUntil(() => viewModel.IsStarting);
-            Volatile.Write(ref status, new SessionStatus("Capturing", directory));
+            worker.Status = new SessionStatus("Capturing", directory);
             await WaitUntil(() => viewModel.IsRecording);
             Assert.True(viewModel.NeedsSpeechModelSelection);
             Assert.False(viewModel.ShowSpeechModelSetup);
@@ -422,7 +458,7 @@ public sealed class AppWindowTests
             Assert.Contains("still being recorded", viewModel.Banner);
 
             // The pipe goes quiet while the worker still owns its lock: not the end of the recording.
-            await stopServer.CancelAsync();
+            await worker.StopAnsweringAsync();
             await WaitUntil(() => viewModel.StatusLine.StartsWith("Waiting for the recording", StringComparison.Ordinal));
             Assert.True(viewModel.IsRecording);
         }
@@ -430,8 +466,72 @@ public sealed class AppWindowTests
         {
             viewModel.Shutdown();
             window.CloseWithoutPrompt();
-            await stopServer.CancelAsync();
-            try { await server; } catch (OperationCanceledException) { }
+        }
+    });
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Selected audio device is unavailable.")]
+    public Task StoppingShowsTheLastTextAndWhetherTheRecordingEndedEarly(string? error) => WpfHost.RunAsync(async () =>
+    {
+        using var fixture = new Fixture();
+        var directory = fixture.AddMeeting(DateTimeOffset.UtcNow, state: "Capturing");
+        await using var worker = new FakeWorker(fixture.Paths, new SessionStatus("Capturing", directory));
+        var viewModel = new MainViewModel(fixture.Paths, modelsDirectory: fixture.Models);
+        var window = Open(viewModel);
+        try
+        {
+            await WaitUntil(() => viewModel.IsRecording && viewModel.Detail is { IsLive: true, Lines.Count: > 0 });
+            viewModel.ToggleRecordingCommand.Execute(null);
+            await WaitUntil(() => viewModel.StatusLine.StartsWith("Finishing the transcript", StringComparison.Ordinal));
+            Assert.True(worker.StopRequested);
+            Assert.True(viewModel.Detail!.IsLive);
+
+            // The worker saves its last clip and its outcome, then exits.
+            new TranscriptStore(directory).Commit(new TranscriptRecord(Guid.NewGuid().ToString("N"), AudioSource.Local, 60, 65,
+                [new TranscriptSegment(60, 65, "The last thing said.")]));
+            var final = new SessionStatus(error is null ? "Complete" : "Failed", directory, Error: error);
+            SessionMetadata.Write(directory, SessionMetadata.Read(directory) with { State = final.State, Error = error });
+            JsonFiles.Write(fixture.Paths.StatusFile, final);
+            await worker.DisposeAsync();
+
+            await WaitUntil(() => viewModel.Detail is { IsLive: false } detail && detail.Lines.Any(line => line.Text == "The last thing said."));
+            Assert.False(viewModel.IsRecording);
+            Assert.Equal("", viewModel.StatusLine);
+            if (error is null) Assert.Null(viewModel.Banner);
+            else Assert.Contains(error, viewModel.Banner);
+        }
+        finally
+        {
+            viewModel.Shutdown();
+            window.CloseWithoutPrompt();
+        }
+    });
+
+    [Fact]
+    public Task AnActionItemOpensTheTranscriptWhereItWasSaid() => WpfHost.RunAsync(async () =>
+    {
+        using var fixture = new Fixture();
+        fixture.AddMeeting(DateTimeOffset.UtcNow.AddHours(-1), summary: ReadySummary());
+        var viewModel = new MainViewModel(fixture.Paths, modelsDirectory: fixture.Models);
+        var window = Open(viewModel);
+        try
+        {
+            await WaitUntil(() => viewModel.Meetings.Count == 1);
+            await Select(viewModel, window, 0);
+            var detail = viewModel.Detail!;
+            detail.SelectedTab = 0;
+            TranscriptRow? shown = null;
+            detail.ScrollRequested += row => shown = row;
+            var item = detail.ActionItems[0];
+            item.Jump.Execute(item.Item.Time);
+            Assert.Equal(1, detail.SelectedTab);
+            Assert.Equal("I can talk to Rafael in legal. I'll get that sorted by Wednesday.", shown?.Text);
+        }
+        finally
+        {
+            viewModel.Shutdown();
+            window.Close();
         }
     });
 
