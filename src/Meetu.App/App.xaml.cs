@@ -24,11 +24,12 @@ public partial class App : Application
             var paths = new StatePaths(options.GetValueOrDefault("state-dir"));
             if (!TryBecomeOnlyInstance(paths)) { Shutdown(0); return; }
             viewModel = new MainViewModel(paths, options.GetValueOrDefault("update-feed"), e.Args);
-            DispatcherUnhandledException += OnUnhandledException;
             var window = new MainWindow(viewModel);
             MainWindow = window;
             window.Show();
             viewModel.Start();
+            // Only from here on is there a working window to report an error in and carry on.
+            DispatcherUnhandledException += OnUnhandledException;
         }
         catch (Exception exception)
         {
