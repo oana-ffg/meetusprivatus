@@ -16,7 +16,6 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        DispatcherUnhandledException += OnUnhandledException;
         try
         {
             if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
@@ -25,14 +24,18 @@ public partial class App : Application
             var paths = new StatePaths(options.GetValueOrDefault("state-dir"));
             if (!TryBecomeOnlyInstance(paths)) { Shutdown(0); return; }
             viewModel = new MainViewModel(paths, options.GetValueOrDefault("update-feed"), e.Args);
+            DispatcherUnhandledException += OnUnhandledException;
             var window = new MainWindow(viewModel);
             MainWindow = window;
             window.Show();
             viewModel.Start();
         }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or IOException or PlatformNotSupportedException or UnauthorizedAccessException)
+        catch (Exception exception)
         {
-            MessageBox.Show(exception.Message, "Meetus Privatus", MessageBoxButton.OK, MessageBoxImage.Error);
+            // Whatever went wrong, exit: a process left without a window would keep every later launch from opening one.
+            var reason = exception is InvalidOperationException or ArgumentException or IOException or InvalidDataException or PlatformNotSupportedException or UnauthorizedAccessException
+                ? exception.Message : $"Meetus Privatus could not start ({exception.GetType().Name}).";
+            MessageBox.Show(reason, "Meetus Privatus", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }
     }
@@ -63,8 +66,7 @@ public partial class App : Application
         // A bug in the viewer must never end a recording, which runs in its own process. Say what happened
         // (type only, so no meeting text can appear) and keep the window usable.
         e.Handled = true;
-        if (viewModel is not null) viewModel.ShowError($"Something went wrong in the app ({e.Exception.GetType().Name}). Recording and saved text are not affected.");
-        else MessageBox.Show($"Meetus Privatus could not start ({e.Exception.GetType().Name}).", "Meetus Privatus", MessageBoxButton.OK, MessageBoxImage.Error);
+        viewModel?.ShowError($"Something went wrong in the app ({e.Exception.GetType().Name}). Recording and saved text are not affected.");
     }
 
     protected override void OnExit(ExitEventArgs e)
