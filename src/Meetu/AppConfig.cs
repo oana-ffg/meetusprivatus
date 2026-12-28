@@ -174,9 +174,19 @@ public sealed class StatePaths
         PrivateDirectory.Create(Root);
     }
 
-    public AppConfig LoadConfig() => File.Exists(ConfigFile)
-        ? JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(ConfigFile), JsonFiles.Options) ?? throw new InvalidDataException("Configuration is empty.")
-        : new AppConfig();
+    public AppConfig LoadConfig()
+    {
+        if (!File.Exists(ConfigFile)) return new AppConfig();
+        try
+        {
+            if (JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(ConfigFile), JsonFiles.Options) is { } config) return config;
+            throw new JsonException("The file holds no settings.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException($"The settings file cannot be read: {ConfigFile}\n\nCorrect it, or move it away to start with default settings. Saved meetings are not affected.", exception);
+        }
+    }
 }
 
 public static class PrivateDirectory

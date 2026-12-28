@@ -176,6 +176,21 @@ public sealed class ControlTests(ITestOutputHelper output)
         Assert.Null(JsonSerializer.Deserialize<AppConfig>(json, JsonFiles.Options)!.ModelPath);
     }
 
+    [Theory]
+    [InlineData("{ broken")]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{\"SummaryProcessor\":\"FromANewerVersion\"}")]
+    public void ADamagedSettingsFileIsNamedAndLeftForTheUserToFix(string content)
+    {
+        using var directory = new TestDirectory();
+        var paths = new StatePaths(Path.Combine(directory.Path, "state"));
+        File.WriteAllText(paths.ConfigFile, content);
+        // The app shows this message and exits, so it must say which file to correct.
+        Assert.Contains(paths.ConfigFile, Assert.Throws<InvalidDataException>(paths.LoadConfig).Message);
+        Assert.Equal(content, File.ReadAllText(paths.ConfigFile));
+    }
+
     [Fact]
     public void LegacyDefaultOutputMigratesButCustomDestinationSurvives()
     {
