@@ -43,6 +43,8 @@ public sealed class SessionTests
             await run.WaitAsync(TimeSpan.FromSeconds(5));
         }
         var saved = SessionMetadata.Read(session.Status.SessionDirectory!);
+        Assert.Equal(config.MaxSessionMinutes, saved.MaxSessionMinutes);
+        Assert.Equal(config.SummarizeAutomatically, saved.AutoSummarize);
         Assert.Equal(deviceLost ? "Failed" : "Complete", saved.State);
         if (deviceLost) Assert.Contains("device is unavailable", saved.Error);
         else Assert.Null(saved.Error);
