@@ -362,6 +362,24 @@ public sealed class AppWindowTests
     });
 
     [Fact]
+    public Task LockedAudioAtStartupWarnsWithoutHidingSavedMeetings() => WpfHost.RunAsync(async () =>
+    {
+        using var fixture = new Fixture();
+        fixture.AddMeeting(DateTimeOffset.UtcNow.AddHours(-1));
+        using var workspace = new ClipWorkspace(fixture.Paths.AudioRoot, Guid.NewGuid().ToString("N"));
+        using var held = File.Create(Path.Combine(workspace.DirectoryPath, Guid.NewGuid().ToString("N") + ".pcm"));
+        var viewModel = new MainViewModel(fixture.Paths, modelsDirectory: fixture.Models);
+        viewModel.Start();
+        try
+        {
+            await WaitUntil(() => viewModel.Meetings.Count == 1);
+            Assert.Contains("audio may remain", viewModel.Banner);
+            Assert.False(viewModel.IsRecording);
+        }
+        finally { viewModel.Shutdown(); }
+    });
+
+    [Fact]
     public Task MissingSummaryModelOffersTheDownloadInsteadOfFailing() => WpfHost.RunAsync(async () =>
     {
         using var fixture = new Fixture(withSummaryModel: false);

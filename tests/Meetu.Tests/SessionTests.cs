@@ -159,9 +159,10 @@ public sealed class SessionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AClipThatCannotBeDeletedStopsCaptureButQueuedSpeechIsStillTranscribed(bool lockedThroughShutdown)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task AClipThatCannotBeDeletedPreservesQueuedSpeechAndTheStopReason(bool userStopped, bool lockedThroughShutdown)
     {
         using var directory = new TestDirectory();
         var paths = new StatePaths(Path.Combine(directory.Path, "state"));
@@ -187,8 +188,9 @@ public sealed class SessionTests
             // Another program, such as a scanner, holds the clip without allowing it to be deleted.
             using (new FileStream(clip, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
+                if (userStopped) session.Stop();
                 recognizer.Resume.TrySetResult();
-                // Nobody presses Stop: the user must find out now, not after an hour of untranscribed audio.
+                // Without a user stop, the locked clip itself must end capture.
                 await capture.Stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 if (lockedThroughShutdown)
                 {
@@ -198,17 +200,21 @@ public sealed class SessionTests
                     Assert.Contains("audio may remain", RecordingControl.ReadStatus(null, paths).Error);
                 }
             }
+            // The second clip is still waiting. Cleanup must not wait for the queue to finish.
+            if (!lockedThroughShutdown)
+                while (File.Exists(clip)) await Task.Delay(10, timeout.Token);
         }
         finally { session.Stop(); recognizer.Resume.TrySetResult(); released.TrySetResult(); await run.WaitAsync(TimeSpan.FromSeconds(5)); }
-        Assert.Equal("Failed", session.Status.State);
+        Assert.Equal(userStopped ? "Complete" : "Failed", session.Status.State);
+        if (!userStopped) Assert.Contains("could not be deleted", session.Status.Error);
         if (lockedThroughShutdown)
         {
             // The worker has exited and the scanner released the file. Exercise the next launch's cleanup.
             workerLock.Dispose();
             RecordingControl.CleanupAbandonedAudio(paths);
         }
-        else Assert.Contains("could not be deleted", session.Status.Error);
         var text = File.ReadAllText(Path.Combine(session.Status.SessionDirectory!, "local.txt"));
+        Assert.Equal(!userStopped, text.Contains("Session incomplete", StringComparison.Ordinal));
         Assert.Equal(2, text.Split("Synthetic queued speech.").Length - 1);
         Assert.Empty(Directory.GetDirectories(paths.AudioRoot));
     }

@@ -144,7 +144,11 @@ public sealed class MainViewModel : Observable
     private async Task InitializeAsync()
     {
         // Audio a crash left behind is removed as soon as possible, not only when the next recording starts.
-        await Task.Run(CleanupAbandonedAudioIfIdle);
+        try { await Task.Run(CleanupAbandonedAudioIfIdle); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            ShowError("Some temporary audio may remain. Close anything using the files, then reopen the app to retry cleanup.");
+        }
         RefreshDevices();
         await RefreshMeetingsAsync();
         // A recording that outlived a previous window is found here, and its meeting selected.
@@ -334,6 +338,7 @@ public sealed class MainViewModel : Observable
         SetPhase(RecordingPhase.Idle);
         StatusLine = "";
         if (final.State is "Failed" or "Interrupted") ShowError($"The recording stopped early. {final.Error}");
+        else if (final.Error is { } warning) ShowError(warning);
         await RefreshMeetingsAsync();
         // The worker's last records land just before it exits, after the final live poll.
         if (Detail is { } shown) await shown.RefreshTranscriptAsync();

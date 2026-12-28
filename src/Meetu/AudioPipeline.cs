@@ -114,9 +114,18 @@ public sealed class ClipWorkspace : IDisposable
         if (!Guid.TryParseExact(name, "N", out _) || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return;
         var marker = Path.Combine(directory, Marker);
         if (!File.Exists(marker) || (File.GetAttributes(marker) & FileAttributes.ReparsePoint) != 0 || File.ReadAllText(marker) != name) return;
+        Exception? failure = null;
         foreach (var file in Directory.GetFiles(directory, "*.pcm"))
+        {
             if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(file), "N", out _) &&
-                (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0) File.Delete(file);
+                (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0)
+            {
+                try { FileContention.Retry(() => File.Delete(file)); }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                { failure ??= exception; }
+            }
+        }
+        if (failure is not null) throw new IOException("Temporary audio could not be deleted. Close anything using the files and try again.", failure);
         // Unknown files and subdirectories survive; they do not prevent owned audio cleanup.
         if (Directory.EnumerateDirectories(directory).Any() || Directory.GetFiles(directory).Any(path => path != marker)) return;
         File.Delete(marker); Directory.Delete(directory);
@@ -124,19 +133,17 @@ public sealed class ClipWorkspace : IDisposable
 
     public void Dispose() => DeleteOwned(DirectoryPath);
 
-    public void DeleteAudio(IEnumerable<string> ids)
+    internal bool TryDeleteAudio(string id)
     {
-        // Delete only expiring clips; newer clips may still produce useful text after capture stops.
-        foreach (var id in ids)
+        if (!Guid.TryParseExact(id, "N", out _)) throw new ArgumentException("Invalid clip identity.");
+        var path = Path.Combine(DirectoryPath, id + ".pcm");
+        try
         {
-            if (!Guid.TryParseExact(id, "N", out _)) throw new ArgumentException("Invalid clip identity.");
-            var path = Path.Combine(DirectoryPath, id + ".pcm");
-            try
-            {
-                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0) File.Delete(path);
-            }
-            catch (FileNotFoundException) { /* Recognition already deleted this clip. */ }
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0) File.Delete(path);
+            return true;
         }
+        catch (FileNotFoundException) { return true; } // Recognition already deleted this clip.
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return false; }
     }
 }
 
