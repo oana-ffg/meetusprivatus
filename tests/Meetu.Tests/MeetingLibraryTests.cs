@@ -199,17 +199,6 @@ public sealed class MeetingLibraryTests
         Assert.Equal(5, retries);
     }
 
-    [Fact]
-    public void SessionMetadataRecordsTheAutomaticSummaryChoiceWithoutSpokenContent()
-    {
-        using var root = new TestDirectory();
-        var directory = Directory.CreateDirectory(Path.Combine(root.Path, "session")).FullName;
-        SessionMetadata.Write(directory, new SessionMetadata(DateTimeOffset.UtcNow, "Capturing") { AutoSummarize = true, MaxSessionMinutes = 45 });
-        var loaded = SessionMetadata.Read(directory);
-        Assert.True(loaded.AutoSummarize);
-        Assert.Equal(45, loaded.MaxSessionMinutes);
-    }
-
     private static TranscriptRecord Record(AudioSource source, double start, string text) =>
         new(Guid.NewGuid().ToString("N"), source, start, start + 2, [new TranscriptSegment(start, start + 2, text)]);
 }

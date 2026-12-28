@@ -34,9 +34,9 @@ public sealed class CaptureSession
 {
     private readonly AppConfig config;
     private readonly StatePaths paths;
-    private readonly Action<SessionStatus>? statusChanged;
     private readonly Func<AppConfig, ISessionAudioCapture> openCapture;
     private readonly Func<AppConfig, IClipRecognizer> openRecognizer;
+    private readonly TimeProvider sessionTime;
     private readonly TaskCompletionSource stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<string> fault = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly PendingBudget budget = new();
@@ -51,13 +51,13 @@ public sealed class CaptureSession
     }
     public void Stop() => stop.TrySetResult();
 
-    public CaptureSession(AppConfig config, StatePaths paths, Action<SessionStatus>? statusChanged = null)
-        : this(config, paths, c => new SessionAudioCapture(c), c => new Recognizer(c), statusChanged) { }
+    public CaptureSession(AppConfig config, StatePaths paths)
+        : this(config, paths, c => new SessionAudioCapture(c), c => new Recognizer(c)) { }
 
     internal CaptureSession(AppConfig config, StatePaths paths, Func<AppConfig, ISessionAudioCapture> openCapture,
-        Func<AppConfig, IClipRecognizer> openRecognizer, Action<SessionStatus>? statusChanged = null)
+        Func<AppConfig, IClipRecognizer> openRecognizer, TimeProvider? sessionTime = null)
     {
-        this.config = config; this.paths = paths; this.statusChanged = statusChanged;
+        this.config = config; this.paths = paths; this.sessionTime = sessionTime ?? TimeProvider.System;
         this.openCapture = openCapture; this.openRecognizer = openRecognizer;
     }
 
@@ -127,7 +127,7 @@ public sealed class CaptureSession
             assembleTask = AssembleAsync(packets, pending.Writer, workspace.DirectoryPath, diagnostics);
             recognitionTask = RecognizeAsync(pending.Reader, recognizer, transcripts, diagnostics, cancelInference.Token);
             monitorTask = MonitorAsync(capture, workspace, cancelMonitor.Token);
-            using var captureDeadline = new CancellationTokenSource(TimeSpan.FromMinutes(config.MaxSessionMinutes));
+            using var captureDeadline = new CancellationTokenSource(TimeSpan.FromMinutes(config.MaxSessionMinutes), sessionTime);
             using var deadlineRegistration = captureDeadline.Token.Register(Stop);
             capture.Start(Receive, error => fault.TrySetResult(error));
             Update(new SessionStatus("Capturing", directory));
@@ -300,6 +300,5 @@ public sealed class CaptureSession
     {
         Volatile.Write(ref status, value);
         JsonFiles.Write(paths.StatusFile, value);
-        statusChanged?.Invoke(value);
     }
 }

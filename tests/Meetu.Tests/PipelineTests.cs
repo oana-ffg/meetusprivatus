@@ -222,5 +222,14 @@ internal sealed class TestDirectory : IDisposable
 {
     public string Path { get; } = System.IO.Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N"));
     public TestDirectory() => Directory.CreateDirectory(Path);
-    public void Dispose() => Directory.Delete(Path, true);
+    public void Dispose()
+    {
+        // The app checks worker.lock in the background, so a check that was running when a test ended can hold
+        // it for a moment. A file that stays open is a real leak and still fails the test.
+        for (var attempt = 0; Directory.Exists(Path); attempt++)
+        {
+            try { Directory.Delete(Path, true); }
+            catch (Exception exception) when (attempt < 20 && (exception is IOException or UnauthorizedAccessException)) { Thread.Sleep(50); }
+        }
+    }
 }
