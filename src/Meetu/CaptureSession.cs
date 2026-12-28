@@ -189,7 +189,8 @@ public sealed class CaptureSession
             catch { Volatile.Write(ref status, Status with { State = "Failed", Error = "Audio device cleanup failed; committed text is preserved." }); }
             try { if (recognizer is not null) await recognizer.DisposeAsync(); }
             catch { Volatile.Write(ref status, Status with { State = "Failed", Error = "Model cleanup failed; committed text is preserved." }); }
-            try { workspace?.Dispose(); budget.Clear(); }
+            budget.Clear();
+            try { workspace?.Dispose(); }
             catch
             {
                 // Cleanup can fail after a normal Stop. Preserve the transcript outcome and any earlier failure.
@@ -269,7 +270,7 @@ public sealed class CaptureSession
         {
             pendingDeletes.TryAdd(clip.Id, 0);
             if (!stop.Task.IsCompleted)
-                fault.TrySetResult("Transcribed audio could not be deleted. Capture stopped; close anything scanning or using the app's files.");
+                fault.TrySetResult("Transcribed audio could not be deleted. Capture stopped.");
         }
     }
 
