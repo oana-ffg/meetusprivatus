@@ -203,6 +203,67 @@ public sealed class SessionTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task AClipThatCannotBeDeletedPreservesQueuedSpeechAndTheStopReason(bool userStopped, bool lockedThroughShutdown)
+    {
+        using var directory = new TestDirectory();
+        var paths = new StatePaths(Path.Combine(directory.Path, "state"));
+        var model = Path.Combine(directory.Path, "synthetic-model.bin"); File.WriteAllBytes(model, [0]);
+        var config = new AppConfig { OutputDirectory = Path.Combine(directory.Path, "transcripts"),
+            SpeechModelId = SpeechModels.IncludedWhisperId, ModelPath = model, VadPath = model, ClipSeconds = 5 };
+        var capture = new SyntheticCapture();
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recognizer = new PausedRecognizer { BeforeSecondClip = released.Task };
+        var session = new CaptureSession(config, paths, _ => capture, _ => recognizer);
+        using var workerLock = new FileStream(Path.Combine(paths.Root, "worker.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var run = session.RunAsync();
+        try
+        {
+            await capture.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            for (var packet = 0; packet < 5; packet++) capture.Emit(AudioSource.Local);
+            await recognizer.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var workspace = Assert.Single(Directory.GetDirectories(paths.AudioRoot));
+            var clip = Assert.Single(Directory.GetFiles(workspace, "*.pcm"));
+            for (var packet = 0; packet < 5; packet++) capture.Emit(AudioSource.Local);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!ClosedClips(workspace, 2)) await Task.Delay(10, timeout.Token);
+            // Another program, such as a scanner, holds the clip without allowing it to be deleted.
+            using (new FileStream(clip, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                if (userStopped) session.Stop();
+                recognizer.Resume.TrySetResult();
+                // Without a user stop, the locked clip itself must end capture.
+                await capture.Stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                if (lockedThroughShutdown)
+                {
+                    released.TrySetResult();
+                    await run.WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.True(File.Exists(clip));
+                    Assert.Contains("audio may remain", RecordingControl.ReadStatus(null, paths).Error);
+                }
+            }
+            // The second clip is still waiting. Cleanup must not wait for the queue to finish.
+            if (!lockedThroughShutdown)
+                while (File.Exists(clip)) await Task.Delay(10, timeout.Token);
+        }
+        finally { session.Stop(); recognizer.Resume.TrySetResult(); released.TrySetResult(); await run.WaitAsync(TimeSpan.FromSeconds(5)); }
+        Assert.Equal(userStopped ? "Complete" : "Failed", session.Status.State);
+        if (!userStopped) Assert.Contains("could not be deleted", session.Status.Error);
+        if (lockedThroughShutdown)
+        {
+            // The worker has exited and the scanner released the file. Exercise the next launch's cleanup.
+            workerLock.Dispose();
+            RecordingControl.CleanupAbandonedAudio(paths);
+        }
+        var text = File.ReadAllText(Path.Combine(session.Status.SessionDirectory!, "local.txt"));
+        Assert.Equal(!userStopped, text.Contains("Session incomplete", StringComparison.Ordinal));
+        Assert.Equal(2, text.Split("Synthetic queued speech.").Length - 1);
+        Assert.Empty(Directory.GetDirectories(paths.AudioRoot));
+    }
+
     private static bool ClosedClips(string workspace, int count)
     {
         var files = Directory.GetFiles(workspace, "*.pcm");
@@ -266,12 +327,14 @@ public sealed class SessionTests
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task BeforeSecondClip { get; init; } = Task.CompletedTask;
         public List<AudioClip> Completed { get; } = [];
         public bool Disposed { get; private set; }
         public async Task<TranscriptRecord> TranscribeAsync(AudioClip clip, CancellationToken cancellationToken)
         {
             Started.TrySetResult();
             await Resume.Task.WaitAsync(cancellationToken);
+            if (Completed.Count == 1) await BeforeSecondClip.WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             Assert.Equal(clip.SampleCount * 2, File.ReadAllBytes(clip.Path).Length);
             Completed.Add(clip);

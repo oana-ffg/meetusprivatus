@@ -32,7 +32,7 @@ public static class RecordingControl
         if (!File.Exists(paths.StatusFile)) return new SessionStatus("Idle");
         var saved = JsonFiles.Read<SessionStatus>(paths.StatusFile);
         return saved.State is "Starting" or "Capturing" or "Finishing"
-            ? saved with { State = "Interrupted", Error = "Worker unavailable. Committed text is preserved; abandoned audio is removed on next start." }
+            ? saved with { State = "Interrupted", Error = "Worker unavailable. Committed text is preserved. The app retries audio cleanup on next start." }
             : saved;
     }
 

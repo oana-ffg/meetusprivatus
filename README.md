@@ -89,7 +89,7 @@ Speech models can mishear accents, names, numbers, silence, and words split at c
 
 ## Interruption and privacy
 
-After a crash, abandoned owned audio is removed the next time the app opens or a recording starts. Cleanup refuses an active recording and preserves unrelated files and finalized text. Crashes or suspension can leave clips until then.
+After a crash, the app retries cleanup when it opens and before recording. If another program keeps a clip locked, temporary audio can remain on disk. Close anything using the files and reopen the app to retry. You can still read saved meetings, but recording waits until cleanup succeeds. Cleanup skips active recordings and preserves unrelated files and finalized text.
 
 Recording and summarization run locally. The app has no telemetry, automatic downloads, or network listener. Summaries run in-process with llama.cpp, with no local server. Downloading a model, checking for updates, and sending an issue report each require a button press and run in a separate helper process. The report helper sends the text you enter, app version, and OS. It attaches the diagnostic preview only if you opt in. The preview includes selected metadata such as packaged Whisper model names, timing, and error counts. Audio, transcripts, meeting summaries, participant names, device identifiers, and file paths are excluded. The app talks to the recording process over a current-user-only named pipe. Newly created private directories restrict access to the current Windows user. OS memory/paging/dumps/backups, a compromised OS, and user-configured synchronization remain outside the app's control. Ordinary deletion is not forensic erasure. Zoom/Teams use their own network connections.
 

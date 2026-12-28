@@ -229,17 +229,7 @@ public static class JsonFiles
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    // The desktop app reads these files while a worker replaces them. Readers open them only briefly, so a
-    // short bounded retry absorbs the overlap; persistent contention still fails the write as before.
-    // The delay seam lets contention tests synchronize with a real reader instead of racing a timer.
-    internal static void MoveReplacing(string temporary, string path, Action<TimeSpan> delay)
-    {
-        const int maximumRetries = 5;
-        for (var retry = 0; ; retry++)
-        {
-            try { File.Move(temporary, path, true); return; }
-            catch (Exception exception) when (retry < maximumRetries && exception is IOException or UnauthorizedAccessException)
-            { delay(TimeSpan.FromMilliseconds(50)); }
-        }
-    }
+    // The desktop app reads these files while a worker replaces them. Readers open them only briefly.
+    internal static void MoveReplacing(string temporary, string path, Action<TimeSpan> delay) =>
+        FileContention.Retry(() => File.Move(temporary, path, true), delay);
 }

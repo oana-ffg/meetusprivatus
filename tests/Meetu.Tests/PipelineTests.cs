@@ -139,6 +139,30 @@ public sealed class PipelineTests
     }
 
     [Fact]
+    public void ALockedClipDoesNotPreventCleanupOfOtherAbandonedSessions()
+    {
+        using var root = new TestDirectory();
+        var audio = Directory.CreateDirectory(Path.Combine(root.Path, "audio")).FullName;
+        // Simulate two crashed workers without triggering startup cleanup between them.
+        foreach (var source in new[] { "first", "second" })
+        {
+            var session = new ClipWorkspace(Path.Combine(root.Path, source), Guid.NewGuid().ToString("N"));
+            Directory.Move(session.DirectoryPath, Path.Combine(audio, Path.GetFileName(session.DirectoryPath)));
+        }
+        var folders = Directory.GetDirectories(audio);
+        var locked = Path.Combine(folders[0], Guid.NewGuid().ToString("N") + ".pcm");
+        File.WriteAllBytes(Path.Combine(folders[1], Guid.NewGuid().ToString("N") + ".pcm"), [1]);
+        using (File.Create(locked))
+        {
+            Assert.Throws<IOException>(() => ClipWorkspace.CleanupAbandoned(audio));
+            Assert.True(File.Exists(locked));
+            Assert.False(Directory.Exists(folders[1]));
+        }
+        ClipWorkspace.CleanupAbandoned(audio);
+        Assert.Empty(Directory.GetDirectories(audio));
+    }
+
+    [Fact]
     public void CleanupRemovesOwnedAudioButPreservesUnrecognizedFiles()
     {
         using var workspace = new TestDirectory();

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Threading.Channels;
@@ -40,6 +41,8 @@ public sealed class CaptureSession
     private readonly TaskCompletionSource stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<string> fault = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly PendingBudget budget = new();
+    // Audio awaiting deletion is no longer waiting for transcription.
+    private readonly ConcurrentDictionary<string, byte> pendingDeletes = new();
     private SessionStatus status = new("Starting");
     public SessionStatus Status
     {
@@ -186,8 +189,15 @@ public sealed class CaptureSession
             catch { Volatile.Write(ref status, Status with { State = "Failed", Error = "Audio device cleanup failed; committed text is preserved." }); }
             try { if (recognizer is not null) await recognizer.DisposeAsync(); }
             catch { Volatile.Write(ref status, Status with { State = "Failed", Error = "Model cleanup failed; committed text is preserved." }); }
-            try { workspace?.Dispose(); budget.Clear(); }
-            catch { Volatile.Write(ref status, Status with { State = "Failed", Error = "Temporary audio cleanup failed. Run cleanup after this worker exits; owned audio may remain." }); }
+            budget.Clear();
+            try { workspace?.Dispose(); }
+            catch
+            {
+                // Cleanup can fail after a normal Stop. Preserve the transcript outcome and any earlier failure.
+                const string warning = "Some temporary audio may remain. Close anything using the files. The app retries cleanup when it next opens or a recording starts.";
+                var previous = Status;
+                Volatile.Write(ref status, previous with { Error = previous.Error is null ? warning : $"{previous.Error} {warning}" });
+            }
             Update(Status);
         }
     }
@@ -246,8 +256,21 @@ public sealed class CaptureSession
             }
             finally
             {
-                if (work.Clip is { } clip) { File.Delete(clip.Path); budget.Remove(clip.Id); }
+                if (work.Clip is { } clip) { DeleteProcessed(clip); budget.Remove(clip.Id); }
             }
+        }
+    }
+
+    // Audio that stays on disk ends the recording, visibly, but not the transcription of clips already queued.
+    // After Stop, a locked file alone does not mean any speech was lost.
+    private void DeleteProcessed(AudioClip clip)
+    {
+        try { FileContention.Retry(() => File.Delete(clip.Path)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            pendingDeletes.TryAdd(clip.Id, 0);
+            if (!stop.Task.IsCompleted)
+                fault.TrySetResult("Transcribed audio could not be deleted. Capture stopped.");
         }
     }
 
@@ -288,8 +311,11 @@ public sealed class CaptureSession
                 {
                     fault.TrySetResult("Pending audio reached the one-hour limit. Capture stopped; gaps are marked in the transcripts.");
                     // Delete before the deadline rather than waiting for a native inference cancellation.
-                    workspace.DeleteAudio(budget.Expire(Stopwatch.GetTimestamp()));
+                    foreach (var id in budget.Expire(Stopwatch.GetTimestamp())) pendingDeletes.TryAdd(id, 0);
                 }
+                // Keep trying while the queue drains. One locked clip must not delay expiry of any other clip.
+                foreach (var entry in pendingDeletes)
+                    if (workspace.TryDeleteAudio(entry.Key)) pendingDeletes.TryRemove(entry.Key, out _);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
