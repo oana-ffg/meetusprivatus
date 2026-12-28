@@ -187,7 +187,7 @@ public sealed class CaptureSession
             try { if (recognizer is not null) await recognizer.DisposeAsync(); }
             catch { Volatile.Write(ref status, Status with { State = "Failed", Error = "Model cleanup failed; committed text is preserved." }); }
             try { workspace?.Dispose(); budget.Clear(); }
-            catch { Volatile.Write(ref status, Status with { State = "Failed", Error = "Temporary audio cleanup failed, so some audio may remain. It is removed when the app next opens or a recording starts." }); }
+            catch { Volatile.Write(ref status, Status with { State = "Failed", Error = "Some temporary audio may remain. Close anything using the files. The app retries cleanup when it next opens or a recording starts." }); }
             Update(Status);
         }
     }

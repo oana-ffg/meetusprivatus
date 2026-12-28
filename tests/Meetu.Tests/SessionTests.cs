@@ -158,8 +158,10 @@ public sealed class SessionTests
         }
     }
 
-    [Fact]
-    public async Task AClipThatCannotBeDeletedStopsCaptureButQueuedSpeechIsStillTranscribed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AClipThatCannotBeDeletedStopsCaptureButQueuedSpeechIsStillTranscribed(bool lockedThroughShutdown)
     {
         using var directory = new TestDirectory();
         var paths = new StatePaths(Path.Combine(directory.Path, "state"));
@@ -188,14 +190,26 @@ public sealed class SessionTests
                 recognizer.Resume.TrySetResult();
                 // Nobody presses Stop: the user must find out now, not after an hour of untranscribed audio.
                 await capture.Stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                if (lockedThroughShutdown)
+                {
+                    released.TrySetResult();
+                    await run.WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.True(File.Exists(clip));
+                    Assert.Contains("audio may remain", RecordingControl.ReadStatus(null, paths).Error);
+                }
             }
         }
         finally { session.Stop(); recognizer.Resume.TrySetResult(); released.TrySetResult(); await run.WaitAsync(TimeSpan.FromSeconds(5)); }
         Assert.Equal("Failed", session.Status.State);
-        Assert.Contains("could not be deleted", session.Status.Error);
+        if (lockedThroughShutdown)
+        {
+            // The worker has exited and the scanner released the file. Exercise the next launch's cleanup.
+            workerLock.Dispose();
+            RecordingControl.CleanupAbandonedAudio(paths);
+        }
+        else Assert.Contains("could not be deleted", session.Status.Error);
         var text = File.ReadAllText(Path.Combine(session.Status.SessionDirectory!, "local.txt"));
         Assert.Equal(2, text.Split("Synthetic queued speech.").Length - 1);
-        // Released by then, so cleanup at the end of the session removes the held clip too.
         Assert.Empty(Directory.GetDirectories(paths.AudioRoot));
     }
 
