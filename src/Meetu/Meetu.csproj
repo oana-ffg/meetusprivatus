@@ -19,6 +19,8 @@
     <PackageReference Include="Whisper.net.Runtime.NoAvx" Version="$(WhisperVersion)" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="../../.artifacts/tinyasr/x86_64-pc-windows-msvc/release/tinyasr.dll" Link="tinyasr.dll"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="..\Meetu.IssueReporting\Meetu.IssueReporting.csproj" />
   </ItemGroup>
 </Project>

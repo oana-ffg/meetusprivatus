@@ -24,7 +24,7 @@ $publication = Join-Path $repoRoot (".artifacts/release-build/" + [Guid]::NewGui
 
 $manifest = Import-PowerShellDataFile (Join-Path $PSScriptRoot 'model-assets.psd1')
 New-Item -ItemType Directory -Path (Join-Path $publication 'models') | Out-Null
-foreach ($asset in @($manifest['base.en-q5_1'], $manifest['silero-v5.1.2'])) {
+foreach ($asset in @($manifest['base.en-q5_1'], $manifest['silero-v5.1.2'], $manifest['tinyasr-en'], $manifest['tinyasr-vad'])) {
     $copied = Join-Path $publication "models/$($asset.Name)"
     Copy-Item -LiteralPath (Join-Path $Models $asset.Name) -Destination $copied
     if ((Get-Item -LiteralPath $copied).Length -ne $asset.Size -or

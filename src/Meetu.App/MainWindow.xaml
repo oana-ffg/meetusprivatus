@@ -158,7 +158,7 @@
                     <StackPanel x:Name="SpeechModelSetup" Margin="2,12,2,8"
                                 Visibility="{Binding ShowSpeechModelSetup, Converter={StaticResource VisibleWhenTrue}}">
                         <TextBlock Text="Choose a transcription model" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Text="Before recording, choose a model and press Save. Whisper base.en is included for offline use; other models are available to download."
+                        <TextBlock Text="Before recording, choose a model and press Save. Telegram TinyASR and Whisper base.en are included. More models are available to download."
                                    Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,8" />
                         <Button Content="Choose model…" Click="OpenSettings" HorizontalAlignment="Left" />
                     </StackPanel>

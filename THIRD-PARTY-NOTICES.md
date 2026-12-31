@@ -6,13 +6,15 @@ Meetus Privatus source is MIT, attributed to Meetus Privatus contributors. These
 | --- | --- | --- |
 | NAudio.Wasapi / NAudio.Core | 3.1.0 | MIT; licenses/NAudio.txt; Mark Heath |
 | Cockos WDL resampler included in NAudio | NAudio's C# port | WDL permissive notice; licenses/WDL.txt; Cockos Incorporated, ported by Mark Heath with Justin Frankel's permission |
+| [TinyASR runtime](https://github.com/dkaraush/tinyasr/tree/388ffb2eb7d3ba39d9c6b39272f2d6a47b1dc454) and [Telegram Messenger model](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239) | C API v10, en-ru-uk.tzf.gz | Apache-2.0, licenses/TinyASR.txt |
+| Rust standard library linked into TinyASR | Build toolchain | MIT or Apache-2.0, licenses/rust/ including COPYRIGHT-library.html with dependency notices |
 | Whisper.net / CPU runtimes | 1.9.1 | MIT; licenses/Whisper.net.txt; sandrohanea |
 | whisper.cpp / ggml native libraries | whisper.cpp 1.8.5 integration | MIT; licenses/whisper.cpp.txt; ggml authors |
 | Whisper base.en model | ggml-base.en-q5_1.bin / ggml-base.en.bin | MIT; licenses/Whisper.txt; OpenAI |
 | Whisper tiny.en and small.en models (optional downloads) | ggml-tiny.en-q5_1.bin / ggml-small.en-q5_1.bin | MIT; licenses/Whisper.txt; OpenAI |
 | ONNX Runtime | Microsoft.ML.OnnxRuntime 1.28.0 | MIT; licenses/ONNXRuntime.txt and licenses/ONNXRuntime-third-party.txt; Microsoft Corporation |
 | Parakeet TDT 0.6 v3 model (optional download) | int8 ONNX conversion by istupakov of nvidia/parakeet-tdt-0.6b-v3 | CC-BY-4.0; licenses/Parakeet.txt; NVIDIA |
-| Silero VAD | ggml-silero-v5.1.2.bin | MIT; licenses/Silero.txt; Silero Team |
+| Silero VAD | ggml-silero-v5.1.2.bin and silero_vad.onnx.gz | MIT; licenses/Silero.txt; Silero Team |
 | LLamaSharp / LLamaSharp.Backend.Cpu / LLamaSharp.Backend.Vulkan.Windows | 0.30.0 | MIT; licenses/LLamaSharp.txt; SciSharp STACK |
 | llama.cpp / ggml native libraries | commit 815a2a59 | MIT; licenses/llama.cpp.txt; ggml authors |
 | Velopack | 1.2.161 | MIT; licenses/Velopack.txt; Caelan Sayler, Velopack Ltd. |

@@ -1,10 +1,10 @@
 namespace Meetu;
 
-public enum SpeechEngine { Whisper, Parakeet }
+public enum SpeechEngine { Whisper, Parakeet, TinyAsr }
 
 public enum SpeechModelState { Missing, Partial, Installed }
 
-// One transcription model the user can select. Location is a file for Whisper and a folder for Parakeet, whose model
+// One transcription model the user can select. Location is a file for Whisper or TinyASR and a folder for Parakeet, whose model
 // is several files. A model with no downloads ships inside the release and can be selected offline.
 public sealed record SpeechModel(string Id, string Name, string Description, SpeechEngine Engine, string Location, IReadOnlyList<ModelAsset> Downloads)
 {
@@ -17,11 +17,15 @@ public static class SpeechModels
     private const string WhisperRevision = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
     private const string ParakeetRevision = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce/";
 
+    public const string TinyAsrId = "tinyasr-en";
+    internal static string TinyAsrVadPath => Path.Combine(AppPaths.IncludedModelsDirectory, "silero_vad.onnx.gz");
     public const string IncludedWhisperId = "whisper-base.en";
 
     public static IReadOnlyList<SpeechModel> All { get; } =
     [
-        Whisper("whisper-tiny.en", "Whisper tiny.en", "The fastest and lightest. It makes the most mistakes.",
+        new(TinyAsrId, "Telegram TinyASR", "Included with the app. Compact English transcription with punctuation and word timing.",
+            SpeechEngine.TinyAsr, "en-ru-uk.tzf.gz", []),
+        Whisper("whisper-tiny.en", "Whisper tiny.en", "The smallest Whisper model. It makes more mistakes than base.en.",
             new ModelAsset("ggml-tiny.en-q5_1.bin", 32_166_155, "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b", new Uri(WhisperRevision + "ggml-tiny.en-q5_1.bin"))),
         new(IncludedWhisperId, "Whisper base.en", "Included with the app. A balance of speed and accuracy.", SpeechEngine.Whisper, "ggml-base.en-q5_1.bin", []),
         Whisper("whisper-small.en", "Whisper small.en", "More accurate than base.en, but much slower. It can fall behind a meeting, especially on a laptop.",
@@ -59,6 +63,7 @@ public static class SpeechModelFiles
         if (model.IsIncluded)
         {
             var included = Locate(model, downloadedModelsDirectory);
+            if (model.Engine == SpeechEngine.TinyAsr) return TinyAsrState(included, SpeechModels.TinyAsrVadPath);
             LocalPath.Require(included);
             return File.Exists(included) ? SpeechModelState.Installed : SpeechModelState.Missing;
         }
@@ -73,6 +78,15 @@ public static class SpeechModelFiles
         if (complete) return SpeechModelState.Installed;
         return model.Downloads.Any(asset => File.Exists(Path.Combine(directory, asset.FileName)) || File.Exists(Path.Combine(directory, asset.FileName + ModelDownloader.PartialSuffix)))
             ? SpeechModelState.Partial : SpeechModelState.Missing;
+    }
+
+    internal static SpeechModelState TinyAsrState(string model, string detector)
+    {
+        LocalPath.Require(model);
+        LocalPath.Require(detector);
+        return new FileInfo(model) is { Exists: true, Length: 33_400_935 } &&
+               new FileInfo(detector) is { Exists: true, Length: 1_936_861 }
+            ? SpeechModelState.Installed : SpeechModelState.Missing;
     }
 
     // Removes only the files this model's download created, including partial ones. Anything else in the folder is the user's.

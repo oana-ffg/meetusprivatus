@@ -15,4 +15,9 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
   </ItemGroup>
+  <ItemGroup Condition="'$(MEETUS_NATIVE_TESTS)' == '1'">
+    <!-- Exercise the production catalog, paths, detector and engine selection using just the public TinyASR assets. -->
+    <None Include="$(MEETUS_MODELS)/en-ru-uk.tzf.gz;$(MEETUS_MODELS)/silero_vad.onnx.gz"
+          Link="models/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

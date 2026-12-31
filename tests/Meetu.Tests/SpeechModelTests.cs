@@ -39,15 +39,19 @@ public sealed class SpeechModelTests
     }
 
     [Fact]
-    public void AnIncludedModelIsAvailableWithoutAnAutomaticSelection()
+    public void BothIncludedModelsAreAvailableWithoutAnAutomaticSelection()
     {
-        var included = Assert.Single(SpeechModels.All, model => model.IsIncluded);
-        Assert.Equal(SpeechModels.IncludedWhisperId, included.Id);
+        Assert.Equal([SpeechModels.TinyAsrId, SpeechModels.IncludedWhisperId],
+            SpeechModels.All.Where(model => model.IsIncluded).Select(model => model.Id));
         Assert.Null(new AppConfig().SpeechModelId);
         Assert.True(new AppConfig().NeedsSpeechModelSelection);
         Assert.Throws<ArgumentException>(() => new AppConfig().ResolvedModelPath);
         Assert.Equal(Path.Combine(AppContext.BaseDirectory, "models", "ggml-base.en-q5_1.bin"),
-            new AppConfig { SpeechModelId = included.Id }.ResolvedModelPath);
+            new AppConfig { SpeechModelId = SpeechModels.IncludedWhisperId }.ResolvedModelPath);
+        var tiny = new AppConfig { SpeechModelId = SpeechModels.TinyAsrId, VadPath = "legacy-whisper-vad.bin" };
+        Assert.Equal(SpeechEngine.TinyAsr, tiny.SelectedSpeechModel!.Engine);
+        Assert.Equal(Path.Combine(AppContext.BaseDirectory, "models", "en-ru-uk.tzf.gz"), tiny.ResolvedModelPath);
+        Assert.Equal(Path.Combine(AppContext.BaseDirectory, "models", "silero_vad.onnx.gz"), tiny.ResolvedVadPath);
     }
 
     [Theory]
@@ -68,6 +72,7 @@ public sealed class SpeechModelTests
     }
 
     [Theory]
+    [InlineData("tinyasr-en")]
     [InlineData("whisper-base.en")]
     [InlineData("parakeet-tdt-0.6b-v3")]
     public void ASavedChoiceSurvivesSubsequentLaunches(string id)
@@ -220,11 +225,44 @@ public sealed class SpeechModelTests
         Assert.Equal("hello there", Assert.Single(ParakeetSpeechEngine.ToSegments([("<|nospeech|>", 3), ("▁hello", 4), ("▁there", 5)], 0.08)).Text);
     }
 
-    // A later official runtime adds an uploader. The recording process must not gain one through a version bump.
     [Fact]
-    public void TheBundledSpeechRuntimeContainsNoNetworkCode()
+    public void TinyAsrNeedsBothCompleteAssets()
     {
-        var library = Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", "onnxruntime.dll");
+        using var root = new TestDirectory();
+        var model = Path.Combine(root.Path, "model.gz");
+        var detector = Path.Combine(root.Path, "detector.gz");
+        Assert.Equal(SpeechModelState.Missing, SpeechModelFiles.TinyAsrState(model, detector));
+        using var pack = File.Create(model);
+        using var vad = File.Create(detector);
+        pack.SetLength(33_400_935);
+        Assert.Equal(SpeechModelState.Missing, SpeechModelFiles.TinyAsrState(model, detector));
+        vad.SetLength(1_936_861);
+        Assert.Equal(SpeechModelState.Installed, SpeechModelFiles.TinyAsrState(model, detector));
+        pack.SetLength(1);
+        Assert.Equal(SpeechModelState.Missing, SpeechModelFiles.TinyAsrState(model, detector));
+    }
+
+    [Fact]
+    public void TinyAsrPreservesWordSpacingAndBoundsPaddedTimes()
+    {
+        var segment = TinyAsrSpeechEngine.ParsePiece("""
+            [{"text":"It","start":0.2,"end":0.3},{"text":"'s","join":true,"start":0.3,"end":0.4},
+             {"text":"ready.","start":0.4,"end":0.76}]
+            """, 0.75);
+        Assert.NotNull(segment);
+        Assert.Equal("It's ready.", segment.Text);
+        Assert.Equal(0.2, segment.StartSeconds);
+        Assert.Equal(0.75, segment.EndSeconds);
+        Assert.Null(TinyAsrSpeechEngine.ParsePiece("[]", 1));
+    }
+
+    // A later official runtime adds an uploader. The recording process must not gain one through a version bump.
+    [Theory]
+    [InlineData("runtimes/win-x64/native/onnxruntime.dll")]
+    [InlineData("tinyasr.dll")]
+    public void TheBundledSpeechRuntimeContainsNoNetworkCode(string relativePath)
+    {
+        var library = Path.Combine(AppContext.BaseDirectory, relativePath);
         var text = Encoding.Latin1.GetString(File.ReadAllBytes(library));
         foreach (var marker in new[] { "winhttp", "wininet", "ws2_32", "cpp_client_telemetry", "events.data.microsoft" })
             Assert.DoesNotContain(marker, text, StringComparison.OrdinalIgnoreCase);

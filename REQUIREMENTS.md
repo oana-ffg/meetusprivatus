@@ -18,7 +18,7 @@ Produce useful text that jogs the user's memory about meeting discussions and in
 - Minimal effort for normal use: open the app, press Start, press Stop. No typed commands or app selection. Default local output works without configuration. Device and duration settings are available in the app.
 - At the end of a meeting, generate a summary with action items using a local LLM. The transcript remains the record; a summary is a fallible aid and is labelled as machine-generated.
 - View prior meetings: list, transcript, and summary. Right-clicking a meeting deletes it, after a confirmation.
-- Choose the transcription model in Settings: Whisper base.en is included; Whisper tiny.en, Whisper small.en, and Parakeet TDT 0.6 v3 can be downloaded and deleted there.
+- Choose the transcription model in Settings: Telegram TinyASR (English) and Whisper base.en are included; Whisper tiny.en, Whisper small.en, and Parakeet TDT 0.6 v3 can be downloaded and deleted there.
 - Manual startup is sufficient. Automatic meeting detection/start is an optional bonus. No Windows sign-in startup.
 - Default transcript output is the `transcripts` folder beside the program's launcher, which updates leave alone. The app updates itself when the user presses a button, without browser/GitHub setup on each update, preserving transcripts and settings.
 - Auto-stop capture after one hour by default, with configurable duration. Stop and timed stop must finish queued transcription before deleting its audio, subject to the existing pending-audio retention/failure policy.
@@ -45,7 +45,7 @@ The app does not control OS paging, dumps, memory, backups, user-selected synchr
 
 The implementation request authorizes ordinary choices needed to make the manual workflow usable:
 
-- No transcription model is selected automatically. On first run, including after updating from a preview without model selection, guide the user to select and save a model before recording. Whisper **base.en**, Q5_1, is included for offline selection, plus local Silero speech detection to skip nonspeech clips whichever model transcribes.
+- No transcription model is selected automatically. On first run, including after updating from a preview without model selection, guide the user to select and save a model before recording. Telegram **TinyASR** in English and Whisper **base.en** Q5_1 are included for offline selection. All engines use local Silero speech detection.
 - One coordinated CPU worker, one inference thread initially, BelowNormal priority, configurable thread ceiling of two.
 - Default 20-second maximum clips, configurable 5–30 seconds; independent 16 kHz mono PCM streams share a 230,400,000-byte pending cap.
 - Output-device loopback, defaulting to the Windows default output at session start; an explicit output endpoint can be configured. Keep that endpoint for the session.

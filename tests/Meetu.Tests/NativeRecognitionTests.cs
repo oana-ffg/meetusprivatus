@@ -123,6 +123,16 @@ public sealed class NativeRecognitionTests(ITestOutputHelper output)
         await ExerciseRecognizerAsync(recognizer, directory.Path);
     }
 
+    [NativeFact]
+    public async Task TinyAsrUsesTheIncludedEnglishModelAndItsOwnDetector()
+    {
+        using var directory = new TestDirectory();
+        var config = new AppConfig { SpeechModelId = SpeechModels.TinyAsrId, OutputDirectory = directory.Path };
+        config.Validate();
+        await using var recognizer = new Recognizer(config);
+        await ExerciseRecognizerAsync(recognizer, directory.Path, tinyAsr: true);
+    }
+
     [ParakeetFact]
     public async Task ParakeetTranscribesThroughTheSamePipeline()
     {
@@ -145,7 +155,7 @@ public sealed class NativeRecognitionTests(ITestOutputHelper output)
         }
     }
 
-    private async Task ExerciseRecognizerAsync(Recognizer recognizer, string workspace)
+    private async Task ExerciseRecognizerAsync(Recognizer recognizer, string workspace, bool tinyAsr = false)
     {
         var fixture = Environment.GetEnvironmentVariable("MEETUS_FIXTURE") ?? throw new InvalidOperationException("MEETUS_FIXTURE is required.");
         using var wave = new WaveFileReader(fixture);
@@ -159,13 +169,26 @@ public sealed class NativeRecognitionTests(ITestOutputHelper output)
         output.WriteLine($"Public speech: {bytes.Length / 32000.0:F2}s audio, {clock.Elapsed.TotalSeconds:F2}s CPU recognition (one thread).");
         var text = string.Join(' ', record.Segments.Select(segment => segment.Text)).ToLowerInvariant();
         Assert.Contains("ask not", text); Assert.Contains("country", text);
-        Assert.All(record.Segments, segment => Assert.InRange(segment.StartSeconds, clip.StartSeconds, clip.EndSeconds));
+        Assert.All(record.Segments, segment =>
+        {
+            Assert.InRange(segment.StartSeconds, clip.StartSeconds, clip.EndSeconds);
+            Assert.InRange(segment.EndSeconds, segment.StartSeconds, clip.EndSeconds);
+        });
         var shortSpeech = bytes[..24000]; // 750 ms of the same public speech, as at a manual-stop boundary.
         await File.WriteAllBytesAsync(path, shortSpeech);
         var shortRecord = await recognizer.TranscribeAsync(clip with { SampleCount = shortSpeech.Length / 2 }, CancellationToken.None);
-        Assert.NotEmpty(shortRecord.Segments);
+        if (tinyAsr)
+        {
+            // The first fragment is mostly silence. TinyASR may return no words, but must finish and remain usable.
+            Assert.All(shortRecord.Segments, segment => Assert.InRange(segment.EndSeconds, clip.StartSeconds, shortRecord.EndSeconds));
+            // Same duration starting at 1.1 s, in the middle of continuous speech.
+            await File.WriteAllBytesAsync(path, bytes[35200..59200]);
+            var phrase = await recognizer.TranscribeAsync(clip with { SampleCount = 12000 }, CancellationToken.None);
+            Assert.Contains("fellow", string.Join(' ', phrase.Segments.Select(segment => segment.Text)), StringComparison.OrdinalIgnoreCase);
+        }
+        else Assert.NotEmpty(shortRecord.Segments);
         await File.WriteAllBytesAsync(path, bytes);
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(100)))
+        using (var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(tinyAsr ? 5 : 100)))
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => recognizer.TranscribeAsync(clip, deadline.Token));
         var resumed = await recognizer.TranscribeAsync(clip, CancellationToken.None);
         Assert.Contains("country", string.Join(' ', resumed.Segments.Select(segment => segment.Text)), StringComparison.OrdinalIgnoreCase);

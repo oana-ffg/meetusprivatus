@@ -6,15 +6,15 @@ namespace Meetu.IssueReporting;
 // Builds the preview from an allowlist. Raw status strings, errors and metadata never become diagnostic text.
 public static class ReportDiagnostics
 {
-    public static string Create(string appVersion, string os, IReadOnlyCollection<string> whisperModelNames,
-        string? configuredWhisperModel, JsonElement latestStatus, JsonElement sessionMetadata, bool workerRunning)
+    public static string Create(string appVersion, string os, IReadOnlyCollection<string> modelNames,
+        string? configuredModel, JsonElement latestStatus, JsonElement sessionMetadata, bool workerRunning)
     {
         var lines = new List<string> { $"App version: {appVersion}", $"OS: {os}" };
-        if (whisperModelNames.Contains(configuredWhisperModel))
-            lines.Add($"Configured Whisper model: {configuredWhisperModel}");
+        if (modelNames.Contains(configuredModel))
+            lines.Add($"Configured transcription model: {configuredModel}");
         var sessionModel = ReadString(sessionMetadata, "SpeechModel");
-        if (whisperModelNames.Contains(sessionModel))
-            lines.Add($"Latest session Whisper model: {sessionModel}");
+        if (modelNames.Contains(sessionModel))
+            lines.Add($"Latest session transcription model: {sessionModel}");
 
         AddMeasurement(lines, sessionMetadata, "CaptureSeconds", "Capture duration (s)");
         AddMeasurement(lines, latestStatus, "OldestAudioSeconds", "Oldest queued transcription (s)");

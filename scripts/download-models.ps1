@@ -12,7 +12,7 @@ try {
     $Destination = [IO.Path]::GetFullPath($Destination)
     New-Item -ItemType Directory -Path $Destination -Force | Out-Null
     $manifest = Import-PowerShellDataFile (Join-Path $PSScriptRoot 'model-assets.psd1')
-    $assets = @($manifest[$Model], $manifest['silero-v5.1.2'])
+    $assets = @($manifest[$Model], $manifest['silero-v5.1.2'], $manifest['tinyasr-en'], $manifest['tinyasr-vad'])
     foreach ($asset in $assets) {
         $targetPath = Join-Path $Destination $asset.Name
         if (Test-Path -LiteralPath $targetPath) {

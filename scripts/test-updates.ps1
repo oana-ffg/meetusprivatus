@@ -3,7 +3,7 @@ param([string]$Models)
 
 # A real portable update from one version to the next: package both, extract the first, press the real buttons
 # through UI Automation, and check that the new version runs and that meetings and the summary model survive.
-# Uses a local feed and synthetic files only. Publishes nothing, opens no microphone, and needs no network.
+# Uses a local feed and synthetic files only. The update stays local and opens no microphone. Initial build setup needs network access.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.IO.Compression.FileSystem
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -84,18 +84,18 @@ try {
     }
     $radios = @($settings.FindAll([Windows.Automation.TreeScope]::Descendants,
         (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::RadioButton))))
-    if ($radios.Count -ne 4) { throw "Expected all four transcription model choices; found $($radios.Count)." }
+    if ($radios.Count -ne 5) { throw "Expected all five transcription model choices; found $($radios.Count)." }
     foreach ($radio in $radios) {
         if ($radio.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) {
             throw 'A transcription model was selected automatically.'
         }
     }
-    $base = $radios | Where-Object { $_.Current.Name -eq 'Whisper base.en' }
-    $base.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $tinyAsr = $radios | Where-Object { $_.Current.Name -eq 'Telegram TinyASR' }
+    $tinyAsr.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Press $settings 'Save'
     Wait-For 'the chosen model is saved and recording is enabled' {
         $saved = Get-Content -LiteralPath (Join-Path $state 'config.json') -Raw | ConvertFrom-Json
-        $saved.SpeechModelId -eq 'whisper-base.en' -and $record.Current.IsEnabled -and
+        $saved.SpeechModelId -eq 'tinyasr-en' -and $record.Current.IsEnabled -and
             ((Get-Texts $window) -notcontains 'Choose a transcription model')
     } | Out-Null
     Press $window 'Check for updates'

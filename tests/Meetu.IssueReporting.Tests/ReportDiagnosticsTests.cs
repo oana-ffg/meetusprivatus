@@ -48,8 +48,8 @@ public sealed class ReportDiagnosticsTests
         Assert.Equal("""
             App version: 0.2.0
             OS: Windows 11 (X64)
-            Configured Whisper model: Whisper base.en
-            Latest session Whisper model: Whisper small.en
+            Configured transcription model: Whisper base.en
+            Latest session transcription model: Whisper small.en
             Capture duration (s): 60.25
             Oldest queued transcription (s): 6.25
             Longest capture assembly (ms): 8.5

@@ -60,7 +60,7 @@
         </Grid>
 
         <TextBlock x:Name="TranscriptionHeading" Text="Transcription" Style="{StaticResource SectionHeading}" />
-        <TextBlock Text="Choose a model to get started. Nothing is selected automatically. Select Whisper base.en to work offline, or download another model, then select it and press Save."
+        <TextBlock Text="Choose a model to get started. Nothing is selected automatically. Select Telegram TinyASR or Whisper base.en to work offline, or download another model. Press Save to use your selection."
                    Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,12"
                    Visibility="{Binding IsSpeechModelSetup, Converter={StaticResource VisibleWhenTrue}}" />
         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,12"

@@ -148,7 +148,7 @@ public sealed class SettingsViewModel : Observable
     {
         if (chosenSpeechModel is null && original.NeedsSpeechModelSelection)
         {
-            Error = "Choose a transcription model before saving. Download one first, or select the included Whisper base.en for offline use.";
+            Error = "Choose a transcription model before saving. Choose the included Telegram TinyASR or Whisper base.en, or download another model.";
             return false;
         }
         var updated = Updated();

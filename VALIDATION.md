@@ -1,4 +1,14 @@
-# Prototype validation — 2026-11-06
+# Prototype validation
+
+## Telegram TinyASR — 2026-12-31
+
+On Windows 11 x64, the public JFK fixture passed through the included English TinyASR model and its own Silero detector. Checks covered speech, silence, bounded timestamps, cancellation and reuse, and a fresh process with TinyASR CPU dispatch capped at SSE2. The deadline test does not establish when the cancellation occurred within native inference. The public playback-to-text test still uses Whisper. No microphone was opened. Whisper, Parakeet, CPU and GPU summary checks also passed.
+
+The first 750 ms of the public clip can produce no words in TinyASR, while 750 ms of continuous speech beginning at 1.1 s was recognized. Short phrases after a pause or cut off at a boundary can be missed or gain incorrect words. No automatic fallback or silence padding was added. This is not a comparative accuracy benchmark.
+
+The local two-version portable update preserved a synthetic meeting and summary model, showed five choices with none selected, enabled recording after selecting Telegram TinyASR, and kept that selection after restart. Tests of the issue form used simulated submissions. Three window tests failed in a noninteractive Windows session where screen-capture exclusion was unavailable. They passed on the signed-in desktop.
+
+Real Zoom and Teams calls, representative accents, sustained low-powered laptop load, network observation and full-worker expiry during native inference remain unverified.
 
 ## Explicit transcription model setup — 2026-11-06
 

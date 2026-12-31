@@ -50,16 +50,21 @@ internal sealed class WhisperSpeechEngine : ISpeechEngine
 public sealed class Recognizer : IClipRecognizer
 {
     private readonly ISpeechEngine engine;
-    private readonly WhisperVadFactory vadFactory;
-    private readonly WhisperVadProcessor vad;
+    private readonly WhisperVadFactory? vadFactory;
+    private readonly WhisperVadProcessor? vad;
 
     public Recognizer(AppConfig config) : this(config, OpenEngine) { }
 
     internal Recognizer(AppConfig config, Func<AppConfig, ISpeechEngine> openEngine)
     {
+        // TinyASR runs its own Silero detector as part of decoding. A second gate can lose short speech.
+        if (config.SelectedSpeechModel?.Engine == SpeechEngine.TinyAsr)
+        {
+            engine = openEngine(config);
+            return;
+        }
         var optimizedCpu = Avx.IsSupported && Avx2.IsSupported && Fma.IsSupported &&
             (X86Base.CpuId(1, 0).Ecx & (1 << 29)) != 0; // F16C
-        // Speech detection uses this library whichever engine transcribes.
         RuntimeOptions.RuntimeLibraryOrder = optimizedCpu ? [RuntimeLibrary.Cpu, RuntimeLibrary.CpuNoAvx] : [RuntimeLibrary.CpuNoAvx];
         vadFactory = WhisperVadFactory.FromPath(config.ResolvedVadPath, new WhisperFactoryOptions { UseGpu = false });
         try
@@ -71,9 +76,13 @@ public sealed class Recognizer : IClipRecognizer
         catch { vad?.Dispose(); vadFactory.Dispose(); throw; }
     }
 
-    private static ISpeechEngine OpenEngine(AppConfig config) => config.SelectedSpeechModel?.Engine == SpeechEngine.Parakeet
-        ? new ParakeetSpeechEngine(config.ResolvedModelPath, config.Threads)
-        : new WhisperSpeechEngine(config.ResolvedModelPath, config.Threads);
+    private static ISpeechEngine OpenEngine(AppConfig config) => config.SelectedSpeechModel?.Engine switch
+    {
+        SpeechEngine.TinyAsr => new TinyAsrSpeechEngine(config.ResolvedModelPath, config.ResolvedVadPath, config.Threads),
+        SpeechEngine.Parakeet => new ParakeetSpeechEngine(config.ResolvedModelPath, config.Threads),
+        SpeechEngine.Whisper or null => new WhisperSpeechEngine(config.ResolvedModelPath, config.Threads),
+        _ => throw new InvalidOperationException("Unknown speech engine.")
+    };
 
     public async Task<TranscriptRecord> TranscribeAsync(AudioClip clip, CancellationToken cancellationToken)
     {
@@ -87,7 +96,7 @@ public sealed class Recognizer : IClipRecognizer
         }
         var audio = DecodePcm(bytes);
         IReadOnlyList<TranscriptSegment> segments = [];
-        if (vad.DetectSpeech(audio).Count > 0)
+        if (vad is null || vad.DetectSpeech(audio).Count > 0)
         {
             segments = (await engine.TranscribeAsync(audio, cancellationToken)).Select(segment => new TranscriptSegment(clip.StartSeconds + segment.StartSeconds,
                 Math.Min(clip.EndSeconds, clip.StartSeconds + segment.EndSeconds), segment.Text)).ToList();
@@ -106,6 +115,6 @@ public sealed class Recognizer : IClipRecognizer
 
     public async ValueTask DisposeAsync()
     {
-        await engine.DisposeAsync(); vad.Dispose(); vadFactory.Dispose();
+        await engine.DisposeAsync(); vad?.Dispose(); vadFactory?.Dispose();
     }
 }

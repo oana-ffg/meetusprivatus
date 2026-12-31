@@ -737,16 +737,19 @@ public sealed class AppWindowTests
         var viewModel = new MainViewModel(fixture.Paths, modelsDirectory: fixture.Models);
         var settings = new SettingsViewModel(fixture.Paths, viewModel.SpeechModels);
         var row = viewModel.SpeechModels.Rows.Single(item => item.Model == whisper);
-        var included = viewModel.SpeechModels.Rows.Single(item => item.Model.IsIncluded);
-        Assert.False(included.ShowDelete);
-        Assert.False(included.ShowDownload);
+        var included = viewModel.SpeechModels.Rows.Where(item => item.Model.IsIncluded).ToList();
+        Assert.All(included, item =>
+        {
+            Assert.False(item.ShowDelete);
+            Assert.False(item.ShowDownload);
+        });
 
         settings.SpeechModelChoices.Single(item => item.Row == row).IsChosen = true;
         await settings.DeleteSpeechModelAsync(row);
         Assert.True(row.IsInstalled);
         Assert.Contains("is selected", settings.Error);
 
-        settings.SpeechModelChoices.Single(item => item.Row == included).IsChosen = true;
+        settings.SpeechModelChoices.Single(item => item.Row.Model.Id == SpeechModels.TinyAsrId).IsChosen = true;
         Assert.Contains(whisper.Name, settings.DeleteConfirmation(row));
         await settings.DeleteSpeechModelAsync(row);
         Assert.Null(settings.Error);

@@ -27,7 +27,12 @@ try {
     & (Join-Path $PSScriptRoot 'build.ps1') -Publish
     if ($LASTEXITCODE -ne 0) { throw 'Native checks failed.' }
     $env:MEETUS_BASELINE_TESTS = '1'
-    dotnet test (Join-Path $repoRoot 'tests/Meetu.Tests/Meetu.Tests.csproj') -c Release --no-build --no-restore --filter 'FullyQualifiedName~BaselineRuntimeTests'
+    # TinyASR caches CPU dispatch on first use. Exercise its SSE2 path in this fresh process too.
+    $previousCpu = $env:TINYASR_X86
+    try {
+        $env:TINYASR_X86 = 'sse2'
+        dotnet test (Join-Path $repoRoot 'tests/Meetu.Tests/Meetu.Tests.csproj') -c Release --no-build --no-restore --filter 'FullyQualifiedName~BaselineRuntimeTests|FullyQualifiedName~TinyAsrUsesTheIncludedEnglishModel'
+    } finally { $env:TINYASR_X86 = $previousCpu }
     if ($LASTEXITCODE -ne 0) { throw 'Baseline CPU check failed.' }
     # The GPU run needs a working Vulkan driver, so a failure here is reported but does not count against the CPU path.
     if ($env:MEETUS_SUMMARY_MODEL) {

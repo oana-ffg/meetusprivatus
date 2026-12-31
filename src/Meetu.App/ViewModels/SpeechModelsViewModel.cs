@@ -37,7 +37,7 @@ public sealed class SpeechModelRow : Observable
         get
         {
             if (IsDownloading) return $"Downloading: {downloadPercent:0}% of {Size}";
-            if (Model.IsIncluded) return IsInstalled ? "Included" : "Missing from this installation";
+            if (Model.IsIncluded) return IsInstalled ? "Included" : "Missing or incomplete in this installation";
             return state switch
             {
                 SpeechModelState.Installed => $"Downloaded · {Size}",

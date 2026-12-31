@@ -15,6 +15,7 @@ $env:DOTNET_CLI_HOME = Join-Path $repoRoot '.artifacts/dotnet'
 $env:NUGET_PACKAGES = Join-Path $repoRoot '.artifacts/packages'
 Push-Location $repoRoot
 try {
+    & (Join-Path $PSScriptRoot 'build-tinyasr.ps1')
     dotnet restore Meetu.slnx
     if ($LASTEXITCODE -ne 0) { throw 'Package restore failed.' }
     dotnet build Meetu.slnx -c Release --no-restore
@@ -33,6 +34,13 @@ try {
         }
         Copy-Item -LiteralPath LICENSE, THIRD-PARTY-NOTICES.md, README.md -Destination $PublishDirectory
         Copy-Item -LiteralPath licenses -Destination $PublishDirectory -Recurse -Force
+        # TinyASR statically links the Rust standard library. Ship the notices from the same toolchain.
+        $rustDocs = Join-Path (rustc --print sysroot) 'share/doc/rust'
+        $rustNotices = Join-Path $PublishDirectory 'licenses/rust'
+        New-Item -ItemType Directory -Force -Path $rustNotices | Out-Null
+        foreach ($notice in 'COPYRIGHT-library.html', 'licenses/MIT.txt', 'licenses/Apache-2.0.txt') {
+            Copy-Item -LiteralPath (Join-Path $rustDocs $notice) -Destination $rustNotices
+        }
         $runtimeConfig = Get-Content -LiteralPath (Join-Path $PublishDirectory 'meetus.runtimeconfig.json') -Raw | ConvertFrom-Json
         $runtimeVersion = @($runtimeConfig.runtimeOptions.includedFrameworks | Where-Object name -eq 'Microsoft.NETCore.App')[0].version
         $runtimePackage = Join-Path $env:NUGET_PACKAGES "microsoft.netcore.app.runtime.win-x64/$runtimeVersion"

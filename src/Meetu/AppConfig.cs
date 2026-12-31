@@ -67,10 +67,12 @@ public sealed record AppConfig
     // Null when a specific Whisper file is set, or when the saved choice is one this version does not know.
     [JsonIgnore] public SpeechModel? SelectedSpeechModel => ModelPath is null ? SpeechModels.Find(SpeechModelId) : null;
     [JsonIgnore] public bool NeedsSpeechModelSelection => SpeechModels.Find(SpeechModelId) is null;
-    // A file for Whisper, a folder for Parakeet.
+    // A file for Whisper or TinyASR, a folder for Parakeet.
     [JsonIgnore] public string ResolvedModelPath => ModelPath ?? SpeechModelFiles.Locate(SelectedSpeechModel
         ?? throw new ArgumentException("Choose a transcription model in Settings before recording."), AppPaths.ModelsDirectory);
-    [JsonIgnore] public string ResolvedVadPath => VadPath ?? Path.Combine(AppPaths.IncludedModelsDirectory, DefaultVadFile);
+    [JsonIgnore] public string ResolvedVadPath => SelectedSpeechModel?.Engine == SpeechEngine.TinyAsr
+        ? SpeechModels.TinyAsrVadPath
+        : VadPath ?? Path.Combine(AppPaths.IncludedModelsDirectory, DefaultVadFile);
     [JsonIgnore] public string ResolvedSummaryModelPath => SummaryModelPath ?? Path.Combine(AppPaths.ModelsDirectory, DefaultSummaryModelFile);
     [JsonIgnore] public string ResolvedOutputDirectory => OutputDirectory ?? Path.Combine(AppPaths.DurableRoot, "transcripts");
 
@@ -127,7 +129,7 @@ public sealed record AppConfig
         }
         if (SpeechModelFiles.GetState(model, AppPaths.ModelsDirectory) == SpeechModelState.Installed) return;
         throw new ArgumentException(model.IsIncluded
-            ? "The speech model is missing from this installation. Extract the complete release again."
+            ? "The speech model is missing or incomplete in this installation. Extract the complete release again."
             : $"{model.Name} is not fully downloaded. Download it in Settings, or choose another transcription model.");
     }
 }

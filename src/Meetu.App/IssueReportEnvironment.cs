@@ -25,7 +25,7 @@ internal static class IssueReportEnvironment
 
     internal static string ReadDiagnostics(StatePaths paths)
     {
-        var whisperNames = SpeechModels.All.Where(model => model.Engine == SpeechEngine.Whisper).Select(model => model.Name).ToArray();
+        var modelNames = SpeechModels.All.Select(model => model.Name).ToArray();
         LocalPath.Require(paths.ConfigFile);
         var config = paths.LoadConfig();
         var status = ReadMetadata(paths.StatusFile);
@@ -34,7 +34,7 @@ internal static class IssueReportEnvironment
             directory.ValueKind == JsonValueKind.String && directory.GetString() is { Length: > 0 } sessionDirectory)
             session = ReadMetadata(Path.Combine(sessionDirectory, SessionMetadata.FileName));
 
-        return ReportDiagnostics.Create(AppVersion, Os, whisperNames, config.SelectedSpeechModel?.Name, status, session,
+        return ReportDiagnostics.Create(AppVersion, Os, modelNames, config.SelectedSpeechModel?.Name, status, session,
             RecordingControl.IsWorkerRunning(paths)).ReplaceLineEndings("\r\n");
     }
 

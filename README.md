@@ -11,14 +11,14 @@ It captures the mic and everything played through the selected output device, us
 1. Use Windows 11 x64 and install the [Microsoft Visual C++ x64 redistributable](https://aka.ms/vc14/vc_redist.x64.exe).
 2. Download `MeetusPrivatus-win-x64-Portable.zip` from [Releases](https://github.com/oana-ffg/meetusprivatus/releases) and use **Extract All** into a local folder you can write to, outside network drives, links/junctions, and cloud-placeholder folders. No installer or administrator rights are needed.
 3. Allow desktop apps to access the microphone in Windows **Settings → Privacy & security → Microphone**. Use headphones, select the intended Windows default output and default communications microphone, and use those same devices in Zoom/Teams.
-4. Open `Meetus Privatus.exe`, press **Choose model…**, select a transcription model, and press **Save**. Whisper base.en is included for offline use. Press **Start recording**, and **Stop recording** when the meeting ends. Otherwise capture stops after 60 minutes.
+4. Open `Meetus Privatus.exe`, press **Choose model…**, select **Telegram TinyASR** or another transcription model, and press **Save**. Press **Start recording**, and **Stop recording** when the meeting ends. Otherwise capture stops after 60 minutes.
 5. For summaries, press **Download the summary model** the first time the app offers it (about 2.7 GB, one time). Transcripts work without it.
 
-The ZIP includes the .NET runtime and verified Whisper/Silero models. No account, SDK, or GPU is required. Releases are not code-signed, so Windows or a managed machine's policy may warn about or block them. To remove the app, delete its folder and `%LOCALAPPDATA%\MeetusPrivatus`; check first that you have kept any meetings you want from its `transcripts` folder.
+The ZIP includes the .NET runtime and verified TinyASR, Whisper and Silero models. No account, SDK, or GPU is required. Releases are not code-signed, so Windows or a managed machine's policy may warn about or block them. To remove the app, delete its folder and `%LOCALAPPDATA%\MeetusPrivatus`; check first that you have kept any meetings you want from its `transcripts` folder.
 
 ## Use it
 
-**On first launch, press Choose model…, select a transcription model, and press Save. Then press Start recording and Stop recording.** This one-time choice also appears after updating from an earlier preview. Nothing is selected automatically; Whisper base.en is included for offline use.
+**On first launch, press Choose model…, select a transcription model, and press Save. Then press Start recording and Stop recording.** This one-time choice also appears after updating from an earlier preview. Telegram TinyASR and Whisper base.en are included for offline use. Nothing is selected automatically.
 
 - **While recording:** text appears on the Transcript tab, merged from both sources in time order and labelled **Mic** or **Playback**. Expect it 20 to 40 seconds behind the conversation. Scrolling up to reread stops it following; **Jump to latest** resumes.
 - **After you stop:** the rest of the audio is transcribed, then the summary appears: overview, action items with owners and deadlines, decisions, and key points. Each action item's timestamp links to that moment in the transcript, so you can check it. Copy the summary or transcript with one click.
@@ -38,10 +38,13 @@ The default mic is the Windows **communications input**; playback uses the Windo
 
 ### Transcription models
 
-Whisper base.en comes with the app. **In Settings you can download, select, and delete others.** Downloading runs in a separate helper process and only when you press the button. Selecting one applies to future recordings, and each meeting's heading shows which model transcribed it. Downloads pause while you record.
+**To use Telegram TinyASR, open Settings → Transcription, choose Telegram TinyASR and press Save.** The app keeps your choice across updates. It uses the English setting of Telegram’s en-ru-uk pack on your CPU. No Telegram account, connection or separate download is needed. TinyASR can miss or mishear a short phrase near a clip boundary, especially after silence. A missed phrase may leave no gap marker.
+
+Whisper base.en is also included. You can download and delete additional models in Settings. Downloading runs in a separate helper process and only when you press the button. Selecting one applies to future recordings, and each meeting's heading shows which model transcribed it. Downloads pause while you record.
 
 | Model | Download | Word errors, 20-second clips | Word errors, Indian English speaker | Speed | Peak memory |
 | --- | --- | --- | --- | --- | --- |
+| Telegram TinyASR (English) | Included | Unmeasured | Unmeasured | Unmeasured | Unmeasured |
 | Whisper tiny.en | 32 MB | 8.7% | 14.8% | 5.6× realtime | about 230 MB |
 | Whisper base.en | Included | 7.6% | 13.8% | 2.6× realtime | about 300 MB |
 | Whisper small.en | 190 MB | 4.4% | 7.8% | 0.8× realtime | about 540 MB |
@@ -91,13 +94,13 @@ Speech models can mishear accents, names, numbers, silence, and words split at c
 
 After a crash, the app retries cleanup when it opens and before recording. If another program keeps a clip locked, temporary audio can remain on disk. Close anything using the files and reopen the app to retry. You can still read saved meetings, but recording waits until cleanup succeeds. Cleanup skips active recordings and preserves unrelated files and finalized text.
 
-Recording and summarization run locally. The app has no telemetry, automatic downloads, or network listener. Summaries run in-process with llama.cpp, with no local server. Downloading a model, checking for updates, and sending an issue report each require a button press and run in a separate helper process. The report helper sends the text you enter, app version, and OS. It attaches the diagnostic preview only if you opt in. The preview includes selected metadata such as packaged Whisper model names, timing, and error counts. Audio, transcripts, meeting summaries, participant names, device identifiers, and file paths are excluded. The app talks to the recording process over a current-user-only named pipe. Newly created private directories restrict access to the current Windows user. OS memory/paging/dumps/backups, a compromised OS, and user-configured synchronization remain outside the app's control. Ordinary deletion is not forensic erasure. Zoom/Teams use their own network connections.
+Recording and summarization run locally. The app has no telemetry, automatic downloads, or network listener. Summaries run in-process with llama.cpp, with no local server. Downloading a model, checking for updates, and sending an issue report each require a button press and run in a separate helper process. The report helper sends the text you enter, app version, and OS. It attaches the diagnostic preview only if you opt in. The preview includes selected metadata such as transcription model names from the app’s catalog, timing, and error counts. Audio, transcripts, meeting summaries, participant names, device identifiers, and file paths are excluded. The app talks to the recording process over a current-user-only named pipe. Newly created private directories restrict access to the current Windows user. OS memory/paging/dumps/backups, a compromised OS, and user-configured synchronization remain outside the app's control. Ordinary deletion is not forensic erasure. Zoom/Teams use their own network connections.
 
 Failures are shown in the app; there are no notification pop-ups. Audio-device failures stop or fail a session instead of silently rerouting capture.
 
 ## Development
 
-Prerequisites: Windows 11 x64, the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), and the [Microsoft Visual C++ x64 redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). From the repository in PowerShell:
+Prerequisites: Windows 11 x64, the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), and the [Microsoft Visual C++ x64 redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). Building TinyASR also requires Git 2.49 or newer, Rust 1.89 or newer for x86_64-pc-windows-msvc (with rust-docs for publication) and the Visual Studio C++ build tools with a Windows SDK. The first build fetches pinned source into `.artifacts` and compiles the DLL locally. From the repository in PowerShell:
 
 ```powershell
 .\scripts\download-models.ps1            # speech models, into .\models
@@ -109,11 +112,11 @@ Prerequisites: Windows 11 x64, the [.NET 10 SDK](https://dotnet.microsoft.com/do
 
 Copy `models` into `.artifacts\publish\models` to run the published app. `MeetusPrivatus.exe --state-dir PATH` isolates development state.
 
-`download-models.ps1` fetches revision-pinned Whisper base.en Q5_1 (~60 MB) plus Silero VAD (<1 MB) with size and SHA-256 verification, reusing valid files and refusing to overwrite a corrupt one. `-Model base.en` fetches unquantized English base for accuracy comparison. The app's buttons fetch the summary model and the other transcription models.
+`download-models.ps1` fetches revision-pinned Telegram TinyASR with its Silero detector (~35 MB total) and Whisper base.en Q5_1 (~60 MB) with its Silero detector (<1 MB). The script checks sizes and SHA-256 hashes, reuses valid files and refuses to overwrite a corrupt one. `-Model base.en` fetches unquantized English base for accuracy comparison. The app's buttons fetch the summary model and the other transcription models.
 
 The normal suite skips native checks and uses a scripted model for summaries, so it needs neither audio devices nor the summary model. Its window tests render the real windows off-screen. Set `MEETUS_UI_SNAPSHOTS` to a folder to save what each state looks like.
 
-`test-native.ps1` downloads a hash-pinned **public JFK speech fixture** if absent, tests speech/silence and output-device playback-to-text, validates baseline CPU in a fresh process, and, if they are in `models`, runs Parakeet and runs the summary model on the CPU and GPU. The playback check briefly plays quiet public speech through the current output device and never opens the mic. Close meetings/media first: it refuses unrelated active playback before/during capture and before writing/transcribing captured data. This polling guard cannot guarantee detection of very brief sounds.
+`test-native.ps1` downloads a hash-pinned **public JFK speech fixture** if absent, tests TinyASR and Whisper speech/silence and output-device playback-to-text, validates baseline CPU in a fresh process, and, if they are in `models`, runs Parakeet and runs the summary model on the CPU and GPU. The playback check briefly plays quiet public speech through the current output device and never opens the mic. Close meetings/media first: it refuses unrelated active playback before/during capture and before writing/transcribing captured data. This polling guard cannot guarantee detection of very brief sounds.
 
 The issue-reporting protocol tests also run on macOS and Linux with the .NET 10 SDK using `dotnet test tests/Meetu.IssueReporting.Tests/Meetu.IssueReporting.Tests.csproj`.
 

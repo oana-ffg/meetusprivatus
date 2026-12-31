@@ -1,4 +1,16 @@
 @{
+    'tinyasr-en' = @{
+        Name = 'en-ru-uk.tzf.gz'
+        Hash = '5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53'
+        Size = 33400935
+        Url = 'https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-ru-uk.tzf.gz'
+    }
+    'tinyasr-vad' = @{
+        Name = 'silero_vad.onnx.gz'
+        Hash = '4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13'
+        Size = 1936861
+        Url = 'https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz'
+    }
     'base.en-q5_1' = @{
         Name = 'ggml-base.en-q5_1.bin'
         Hash = '4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f'

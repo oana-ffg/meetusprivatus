@@ -22,7 +22,7 @@ public sealed class IssueReportEnvironmentTests
         using var root = new TestDirectory();
         var paths = new StatePaths(Path.Combine(root.Path, "state"));
         var session = Directory.CreateDirectory(Path.Combine(root.Path, "meetings", "synthetic-session")).FullName;
-        JsonFiles.Write(paths.ConfigFile, new AppConfig { SpeechModelId = SpeechModels.IncludedWhisperId });
+        JsonFiles.Write(paths.ConfigFile, new AppConfig { SpeechModelId = SpeechModels.TinyAsrId });
         JsonFiles.Write(paths.StatusFile, new
         {
             State = "Failed",
@@ -59,8 +59,8 @@ public sealed class IssueReportEnvironmentTests
         Assert.Equal($"""
             App version: {IssueReportEnvironment.AppVersion}
             OS: {IssueReportEnvironment.Os}
-            Configured Whisper model: Whisper base.en
-            Latest session Whisper model: Whisper small.en
+            Configured transcription model: Telegram TinyASR
+            Latest session transcription model: Whisper small.en
             Capture duration (s): 60.25
             Oldest queued transcription (s): 6.25
             Longest capture assembly (ms): 8.5
